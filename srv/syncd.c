@@ -409,7 +409,26 @@ int sync_daemon_main(int argc, char **argv)
                               argc == 5 ? argv[3] : NULL,
                               argc == 5 ? argv[4] : NULL))
       return 1;
+   /* NO DATABASE CONNECTION CROSSES THE FORK.
+    *
+    * The open above stays where it is, so a database that will not open or
+    * migrate is still reported to the operator's terminal. But sqlite's locks
+    * are POSIX record locks, and those belong to the PROCESS: detach() forks,
+    * the parent _exits, and every lock that connection held goes with it,
+    * while the child's sqlite goes on believing it holds them. The next
+    * process to open the file -- `backup`, `verify`, `invite`, `adduser` --
+    * then finds no other user, checkpoints, and unlinks sync.db-wal and
+    * sync.db-shm from under the running server. The server keeps writing into
+    * the unlinked log, invisible to every other process, and since it is
+    * stopped by being killed, whatever never reached an automatic checkpoint
+    * is gone on the next restart.
+    *
+    * So the parent closes its connection, and the child opens its own. */
+   db_close(d);
    detach();
+   d = db_open(sync_db_path());
+   if (!d)
+      return 1;
    if (argc == 5)
       return https_serve(port, argv[3], argv[4], "sync", handle, &pol, d);
    fprintf(stderr, "sync: NO TLS -- browser logins are exposed; test use "
