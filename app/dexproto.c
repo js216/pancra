@@ -404,6 +404,13 @@ void driver_lock_mac(int link, const char *mac)
    driver_leave();
 }
 
+/* HOW LONG A CONNECTION IS LEFT TO FINISH before an advert may dial over it.
+ * A first pairing -- J-PAKE, certificates, and the bond whose prompt the user
+ * answers -- produces no reading for its whole length, and must not be cut
+ * short; a connection this old that has still not delivered is stuck, and
+ * redialling it is the recovery. */
+#define DEX_UP_GRACE_S 300
+
 void driver_start_if(int link, const char *mac, const char *code, unsigned gen)
 {
    if (!dex_link_ok(link))
@@ -411,10 +418,23 @@ void driver_start_if(int link, const char *mac, const char *code, unsigned gen)
    /* THE CHECK AND THE START UNDER ONE HOLD of the driver lock, which is
     * recursive, so a forget cannot land between them. */
    struct dex_ctx *dc = driver_enter(link);
-   if (dc->forget_gen == gen)
-      driver_start(link, mac, code);
-   else
+   long mono           = 0;
+   const int have_mono = mono_try(&mono) == MONO_GET_OK;
+   if (dc->forget_gen != gen) {
       LOGI("link %d: forgotten since it was read -- not dialling", dc->link);
+   } else if (dc->phase != P_IDLE && dc->up_mono && have_mono &&
+              mono - dc->up_mono < DEX_UP_GRACE_S) {
+      /* A LIVE CONNECTION IS NOT REDIALLED. A dial replaces the link's GATT
+       * client (Ble.connect closes the old one first), so dialling on an
+       * advert heard while the sensor is connected -- in the middle of the
+       * key exchange, or waiting on the OS bond the user is answering --
+       * would end that session and fail the bond with it. Once it
+       * disconnects, the link is idle and the sensor's next advert dials. */
+      LOGI("link %d: connected (%s) -- not dialling over it", dc->link,
+           dex_phase_name(dc->phase));
+   } else {
+      driver_start(link, mac, code);
+   }
    driver_leave();
 }
 
@@ -477,6 +497,8 @@ void driver_on_connected(int link)
    }
    LOGI("<< connected: services ready");
    drv_status("CONNECTED");
+   long up     = 0;
+   dc->up_mono = mono_try(&up) == MONO_GET_OK ? up : 0;
    dc->phase   = P_SUB1;
    dc->sub_idx = 0;
    LOGI("dc->phase -> SUB1 (enable auth+round CCCDs)");
@@ -539,6 +561,7 @@ void driver_on_disconnected(int link, int status)
     * is an enum and so is this. */
    enum dex_phase was = dc->phase;
    dc->phase          = P_IDLE;
+   dc->up_mono        = 0;
    if (did_stream) {
       dc->fails     = 0;
       dc->authfails = 0;

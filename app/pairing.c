@@ -1542,15 +1542,22 @@ void pairing_tick(void)
     * thread only, like every other commit_pair caller. keypad_close() runs
     * inside commit_pair, so aim it at the CURRENT menu first -- a background
     * commit must never yank the user out of whatever screen they are on.
-    * Nor is it made while the user is answering KEEP WAITING or STOP (the
-    * answer comes first), typing into the text editor or the food picker,
-    * or reading the meter help: those flows hold the keypad's entry, its
-    * return target and the add type, which a commit would overwrite. */
+    * Nor is it made while the user is typing into the text editor or the
+    * food picker, or reading the meter help: those flows hold the keypad's
+    * entry, its return target and the add type, which a commit would
+    * overwrite.
+    *
+    * THE CGM PENDING SCREEN IS NOT ONE OF THEM. It is where tapping the
+    * waiting sensor's row leads, so it is where the user sits while the
+    * sensor comes on the air, and it says the app pairs the sensor when it
+    * does. The sensor arriving answers its question: the commit opens the
+    * new sensor's page in its place, and a STOP that lands after it finds
+    * nothing pending, cancels nothing, and only returns to the device
+    * list. */
    if (g_pend_pairing && sensor_kind(g_pend_pairing) == KIND_CGM &&
        cur_screen() != SCR_KEYPAD && cur_screen() != SCR_DEVLIST &&
-       cur_screen() != SCR_PAIRCONF && cur_screen() != SCR_PENDCANCEL &&
-       cur_screen() != SCR_LABEL && cur_screen() != SCR_FOODTYPE &&
-       cur_screen() != SCR_METERHELP) {
+       cur_screen() != SCR_PAIRCONF && cur_screen() != SCR_LABEL &&
+       cur_screen() != SCR_FOODTYPE && cur_screen() != SCR_METERHELP) {
       /* THE CANDIDATE LIST IS FOR THE ADD TYPE IT WAS BUILT FOR: a flow
        * left behind for another type (a meter, or the other CGM) fills it
        * with that type's devices. The wait's own type is restored and the

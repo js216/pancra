@@ -244,6 +244,10 @@ struct dex_ctx {
     * as nine connects in seven seconds. Holding the next attempt until this
     * instant is what turns the loop back into a cadence. */
    long retry_after_mono;
+   /* WHEN THIS LINK'S CONNECTION CAME UP, on the monotonic clock; 0 when it
+    * is not up or the clock could not say. Read by driver_start_if, which
+    * must not dial over a connection still doing its work. */
+   long up_mono;
    /* Consecutive connects that authenticated and then died at SUBSCRIBE.
     * The signature of a missing BLE bond; see driver_on_disconnected. */
    int subfails;
