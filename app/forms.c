@@ -662,9 +662,12 @@ int kp_commit_number(void)
          while (scale++ < 3)
             v *= 10;
          if (bad || v > 0x7fffffffL || !food_macro_ok(k, (int)v)) {
-            (void)snprintf(g_kp.err, sizeof g_kp.err, "%s",
-                           k == FOOD_KCAL ? "KCAL/G MUST BE 0..9.999"
-                                          : "MUST BE 0..1");
+            /* WHAT WAS TYPED, IN THE REFUSAL: the entry is cleared, and a
+             * bare range leaves nobody able to see which number broke it --
+             * a total typed into a per-gram field reads like a bad key. */
+            (void)snprintf(g_kp.err, sizeof g_kp.err, "%.*s: MUST BE %s",
+                           g_kp.len, g_kp.entry,
+                           k == FOOD_KCAL ? "0..9.999" : "0..1");
             g_kp.len = 0;
             shell_ui_dirty();
             return COMMIT_STAY;

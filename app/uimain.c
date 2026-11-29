@@ -164,7 +164,7 @@ static uint32_t session_left(const struct screen *m, const struct ui_sensor *ps,
        * one wait that is by design. Off the pairing instant it is an
        * estimate; the '~' says so. */
       long wp = (ps && ps->last == 0) ? ps->paired : 0;
-      if (wp > 0 && m->now - wp < SENSOR_WARMUP_S) {
+      if (wp > 0 && m->now >= wp && m->now - wp < SENSOR_WARMUP_S) {
          (void)snprintf(out, n, "WARMUP ~%ldM",
                         (wp + SENSOR_WARMUP_S - m->now) / 60);
          return UI_WARN;
@@ -363,8 +363,13 @@ static struct bignum_geo render_bignum(struct ANativeWindow_Buffer *fb,
        * exactly the resolution that answers it. 1000 is the switch because
        * that is where the field would need a fourth digit. */
       (void)snprintf(agestr, sizeof agestr, "%ld S", a);
-   else
+   else if (a < 1000L * 60)
       (void)snprintf(agestr, sizeof agestr, "%ld M", a / 60);
+   else if (a < 100L * 3600)
+      (void)snprintf(agestr, sizeof agestr, "%ld H", a / 3600);
+   else
+      (void)snprintf(agestr, sizeof agestr, "%ld D",
+                     a / 86400 > 999 ? 999L : a / 86400);
    /* PREDICTION, under the change: the sensor's own forecast for
     * the next reading, as ">123" -- the arrow glyph already in the font, so it
     * reads as "heading for" without a word. `predicted` is a 10-bit field

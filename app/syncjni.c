@@ -45,6 +45,7 @@ static jmethodID m_syncfail;    /* ...and why, when there was no status */
 static jmethodID m_syncsoon;    /* ask Java to run a sync on its worker */
 static jmethodID m_restoresoon; /* ...and to run a restore there */
 static jmethodID m_pairsoon;    /* ask Java to run a pairing on its worker */
+static jmethodID m_reloadsoon;  /* ...and to re-read every log there */
 
 static JNIEnv *sync_env(void)
 {
@@ -430,6 +431,7 @@ void syncjni_wire(JNIEnv *e, jobject activity)
    m_restoresoon = (*e)->GetStaticMethodID(e, net, "syncRestoreSoon", "()V");
    m_pairsoon    = (*e)->GetStaticMethodID(
        e, net, "syncPairSoon", "(Ljava/lang/String;Ljava/lang/String;)V");
+   m_reloadsoon = (*e)->GetStaticMethodID(e, net, "logsReloadSoon", "()Z");
    if ((*e)->ExceptionCheck(e))
       (*e)->ExceptionClear(e);
    (*e)->DeleteLocalRef(e, net);
@@ -613,6 +615,30 @@ void syncjni_restore_request(void)
       LOGI("restore request DROPPED: Ble.syncRestoreSoon threw");
       sync_report(SYNC_FAILED);
    }
+}
+
+void syncjni_logs_reload(JNIEnv *e, jobject cls)
+{
+   (void)e;
+   (void)cls;
+   pancra_logs_reload();
+}
+
+int syncjni_reload_request(void)
+{
+   JNIEnv *e = sync_env();
+   if (!e || !g_cls || !m_reloadsoon) {
+      LOGI("reload request DROPPED: env=%p cls=%p m=%p", (void *)e,
+           (void *)g_cls, (void *)m_reloadsoon);
+      return -1;
+   }
+   jboolean took = (*e)->CallStaticBooleanMethod(e, g_cls, m_reloadsoon);
+   if ((*e)->ExceptionCheck(e)) {
+      (*e)->ExceptionClear(e);
+      LOGI("reload request DROPPED: PancraNet.logsReloadSoon threw");
+      return -1;
+   }
+   return took ? 1 : 0;
 }
 
 void syncjni_pair_request(const char *email, const char *code)

@@ -421,6 +421,26 @@ public final class PancraNet {
         });
     }
 
+    /* A reload after the clock moved under the logs. On this worker because
+     * the statistics rebuild inside it keeps one private ring and assumes one
+     * caller at a time, and a restore reloads on this worker too. At most one
+     * waits: a second jump before it runs is covered by the one queued, which
+     * reads the clock as it is when it starts. */
+    private static volatile boolean sReloadBusy;
+
+    static boolean logsReloadSoon() {
+        if (sReloadBusy)
+            return false;
+        sReloadBusy = true;
+        pushExec.execute(new Runnable() {
+            public void run() {
+                try { Ble.logsReload(); } catch (Throwable t) { /* logged native */ }
+                finally { sReloadBusy = false; }
+            }
+        });
+        return true;
+    }
+
     /* Pairing is user-initiated and its result is shown on screen, so it runs
      * on the same worker but reports through onSyncPaired. */
     static void syncPairSoon(final String email, final String code) {

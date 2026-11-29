@@ -34,6 +34,10 @@
  * is where the app's rule about which to use for what lives. */
 #define SYS_CLOCK_REALTIME  0
 #define SYS_CLOCK_MONOTONIC 1
+/* MONOTONIC stops while the phone is suspended and BOOTTIME does not, so the
+ * gap between REALTIME and BOOTTIME is constant until somebody sets the wall
+ * clock -- which is what clock_epoch() measures. */
+#define SYS_CLOCK_BOOTTIME 7
 
 /* timerfd_create: do not block when the timer has not fired. The looper polls
  * the descriptor, so a blocking read here would park the MAIN thread. */

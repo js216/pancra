@@ -1094,6 +1094,12 @@ static int store_load_chunk(struct load_ctx *c, char *buf)
        * row in that one-hour margin entered the plot and not the statistics
        * -- the two disagreeing about one file, which is exactly what the
        * bound above it was widened to prevent. */
+      /* THE FLOOR comes from every CGM row, the future ones included: under
+       * a clock that has gone backwards, the whole real record is "future",
+       * and it is exactly what says the clock is wrong (see clock.h). */
+      if (kind_ok && kind == KIND_CGM && t > 0 && glu >= STORE_GLU_MIN &&
+          glu <= STORE_GLU_MAX)
+         clock_floor_note(t);
       if (kind_ok && t > 0 && t <= now && glu >= STORE_GLU_MIN &&
           glu <= STORE_GLU_MAX) {
          /* INTO THE STAGED TABLE, never the live one: nothing this function
@@ -1170,6 +1176,8 @@ struct reading_result store_record(const struct reading_event *ev, long gap)
    /* Keep the whole-log answer current, so a device that later drops out
     * of the display tail still has a last-seen time without a reload. */
    src_last_note(ev->src, ev->t, ev->kind);
+   if (hist_kept(r.inserted) && ev->kind == KIND_CGM)
+      clock_floor_note(ev->t);
    /* ANYTHING THAT WAS KEPT, not HIST_NEW alone -- see store.h. Asked
     * through hist_kept() rather than as a truth value, which asks the
     * question it means rather than reading as "new". */

@@ -291,7 +291,11 @@ void sensor_reconcile(void)
          s_link = l;
       }
    }
-   if (s.mac[0] && s.bonded && s_link >= 0) {
+   /* NOT WHILE THE CLOCK IS KNOWN TO BE WRONG. A mint writes the pairing
+    * instant and the activation (now minus the session clock) into a row
+    * that is never rewritten, and the activation is what later corrects the
+    * clock (clock.h). The 1 Hz pass mints it once the clock is right. */
+   if (s.mac[0] && s.bonded && s_link >= 0 && clock_trust() != CLOCK_WRONG) {
       /* Match on ADDRESS FIRST, whatever type is currently selected in the
        * ADD SENSOR menu. sel_add_type() persists after the menu closes, so
        * keying only on (type, mac) let merely *browsing* the type picker
@@ -464,7 +468,9 @@ void sensor_reconcile(void)
        * row bare on every tick, for a value nothing can supply. */
       so.row_bare =
           is_cgm && (!cr.model[0] || !cr.fw[0] || (!cr.serial[0] && lsn[0]));
-      so.row_no_act      = is_cgm && !cr.activation;
+      /* The activation is learned only from a clock that can be believed;
+       * see the mint above. */
+      so.row_no_act = is_cgm && !cr.activation && clock_trust() != CLOCK_WRONG;
       so.session_seconds = (long)ls.session_seconds;
       sens_link_eval(&so, realtime_s(), &se);
       if (!se.complete_mfw && !se.complete_act)

@@ -719,6 +719,13 @@ void fmt_ago(long now, long then, char *out, int n)
       return;
    }
    long d = now - then;
+   /* AN INSTANT AHEAD OF NOW has no age. A second or two is the clock
+    * stepping between two stamps; more is a clock that has gone backwards, and
+    * "0 S" there claims something happened this instant. */
+   if (d < -120) {
+      (void)snprintf(out, n, "--");
+      return;
+   }
    if (d < 0)
       d = 0;
    if (d < 120)

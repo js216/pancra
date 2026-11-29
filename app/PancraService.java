@@ -579,6 +579,8 @@ public final class PancraService extends Service {
 
     public static void nativeReady() { sNativeReady = true; }
 
+    static boolean nativeIsReady() { return sNativeReady; }
+
     /* The app is open again, so the warning is stale. Cleared explicitly
      * rather than left to the user: a MONITORING STOPPED notice that outlives
      * the condition trains people to ignore the one that does not. */

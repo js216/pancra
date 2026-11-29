@@ -74,4 +74,58 @@ enum mono_get {
  * which is what the outcome exists to make unwritable. */
 PANCRA_MUST_USE enum mono_get mono_try(int64_t *out);
 
+/* ---- WHETHER THE WALL CLOCK CAN BE BELIEVED ------------------------------
+ *
+ * A phone that restarts without network and with its real-time clock lost
+ * comes up at a fallback date months in the past, and stays there until a
+ * network, GPS or the user sets it. Every instant stamped meanwhile -- a
+ * reading, a backfilled hour, a step count -- is wrong by that much, in files
+ * that are never rewritten, and every window measured back from "now" (the
+ * plots, the statistics, "how long ago") describes the wrong months.
+ *
+ * Two facts catch it and one repairs it:
+ *
+ *   THE FLOOR is the newest instant this phone is known to have reached: the
+ *   newest CGM row in the reading log. A wall clock more than CLOCK_SLACK_S
+ *   before it has gone backwards, which real time does not do. Only CGM rows
+ *   count, because the phone's own clock stamped them; a meter row carries the
+ *   meter's clock, and a meter set a year ahead must not make the phone's
+ *   clock look wrong for a year.
+ *
+ *   THE ANCHOR is a source that knows the real time without asking the phone:
+ *   a CGM's session clock (seconds since activation) plus the activation
+ *   instant the registry learned while the clock was right. While the wall
+ *   clock is below the floor, realtime_s() returns wall + (anchor - wall), so
+ *   every stamp, age and window comes out right while the phone's own clock
+ *   is still wrong. An anchor within CLOCK_SLACK_S of the wall clock proves
+ *   the wall clock right and the floor wrong instead, and lowers the floor.
+ *
+ * Once the wall clock is back above the floor the correction is dropped and
+ * the wall clock is used as it is. */
+enum clock_trust {
+   CLOCK_WRONG  = 0, /* below the floor, and nothing has corrected it */
+   CLOCK_TRUE   = 1, /* the wall clock, as the phone keeps it */
+   CLOCK_MENDED = 2, /* below the floor; a sensor's clock supplies the time */
+};
+
+/* How far behind the floor the wall clock may be before it is disbelieved. A
+ * fallback date is months back; a clock nudged back an hour by hand is not
+ * worth refusing readings over. */
+#define CLOCK_SLACK_S 86400
+
+/* An instant the phone's own clock has stamped: raises the floor to it. */
+void clock_floor_note(int64_t t);
+
+/* What a source that keeps its own time says the time is now. */
+void clock_anchor(int64_t real_now);
+
+/* Which of the three states realtime_s() is answering from. */
+enum clock_trust clock_trust(void);
+
+/* realtime_s() less the boot clock, which counts through suspend: constant
+ * until somebody sets the wall clock or an anchor mends it. A log loaded
+ * against one value and read under another is a log loaded against the wrong
+ * "now" (see logsload.h). */
+int64_t clock_epoch(void);
+
 #endif

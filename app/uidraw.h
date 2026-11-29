@@ -45,7 +45,8 @@ void fmt_date(long epoch, long tz, char *out, int n);
  * give up five columns on a narrow screen. */
 void fmt_date_md(long epoch, long tz, char *out, int n);
 /* "N S" / "N M" / "N H" / "N D": how long ago `then` was, from `now`. The
- * unit changes as the gap grows, so a row never widens. Pure. */
+ * unit changes as the gap grows, so a row never widens. "NEVER" for no
+ * instant, "--" for one more than two minutes ahead of `now`. Pure. */
 void fmt_ago(long now, long then, char *out, int n);
 /* A duration as "N D N H" / "N H N M" / "N M". Pure. */
 void fmt_dur(long seconds, char *out, int n);

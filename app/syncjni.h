@@ -52,4 +52,14 @@ jint syncjni_restore(JNIEnv *e, jobject cls);
 /* Ask the Java worker to run one. Returns immediately. */
 void syncjni_restore_request(void);
 
+/* Re-read every log on the sync worker, after the clock moved under them.
+ * The worker is where pancra_logs_reload always runs, so a restore and a
+ * reload never overlap. */
+void syncjni_logs_reload(JNIEnv *e, jobject cls);
+
+/* Ask the Java worker to run one. Returns immediately: 1 when it was queued,
+ * 0 when a reload is already waiting there (it reads the clock as it is when
+ * it starts), -1 when there is no worker to ask. */
+int syncjni_reload_request(void);
+
 #endif

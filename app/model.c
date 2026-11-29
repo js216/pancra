@@ -810,7 +810,8 @@ static void fill_sensor(struct frame_ctx *f, struct ui_sensor *u, int i,
        * most: a bond that had been attempted and lost read as a sensor quietly
        * warming up, so the screen said "wait" when it meant "act". */
       else if (u->sess_state == 0 && u->last == 0 && u->session_seconds == 0 &&
-               sl->paired > 0 && now - sl->paired < SENSOR_WARMUP_S)
+               sl->paired > 0 && now >= sl->paired &&
+               now - sl->paired < SENSOR_WARMUP_S)
          str_snapshot(u->status, sizeof u->status, "PAIRING");
       else
          str_snapshot(u->status, sizeof u->status,

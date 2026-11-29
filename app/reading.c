@@ -13,6 +13,7 @@
 #include "linkhealth.h" /* the repairs a reading triggers, not the record */
 #include "linkinfo.h"   /* whose reading this is, and what the link reports */
 #include "log.h"
+#include "logsload.h" /* logs_stale: a history read under another clock */
 #include "notify.h"
 #include "sensors.h"
 #include "settings.h"
@@ -21,6 +22,7 @@
 #include "store.h"
 #include "tzoff.h"
 #include "uidraw.h" /* fmt_glu: MORSE keys the number the screen shows */
+#include <stdint.h>
 
 /* Is this a usable glucose value?
  *
@@ -39,11 +41,52 @@ static int glucose_plausible(int mg_dl)
    return mg_dl >= INGEST_GLU_MIN && mg_dl <= INGEST_GLU_MAX;
 }
 
+/* THE SENSOR KNOWS WHAT TIME IT IS. Its session clock counts the seconds
+ * since activation, and the registry holds the activation instant, learned
+ * while the phone's clock was right; their sum is the real time now, whatever
+ * the phone's own clock says. clock.c decides whether that is needed. */
+static void anchor_clock(int link, int src)
+{
+   struct sensor_rec rec;
+   struct dex_session s;
+   if (src > 0 && sensor_rec_of(src, &rec) && rec.activation > 0 &&
+       driver_session_of(link, &s) && s.session_seconds > 0)
+      clock_anchor(rec.activation + (int64_t)s.session_seconds);
+}
+
+/* A reading stamped from a clock that has gone months backwards is wrong
+ * forever in a log that is never rewritten. Refused instead, like one that
+ * arrives while the logs are being re-read for a corrected clock: the sensor
+ * keeps both in its own 24-hour buffer, and the gap backfill fetches them
+ * once the clock and the history agree. */
+static int clock_refuses(const char *what, int mg_dl)
+{
+   if (clock_trust() == CLOCK_WRONG) {
+      LOGI("%s %d mg/dL deferred: the phone's clock is behind its own log",
+           what, mg_dl);
+      set_status_refused("PHONE CLOCK WRONG");
+      return 1;
+   }
+   /* THE CLOCK MOVED AND THE HISTORY HAS NOT BEEN READ AGAIN YET. Stored now,
+    * a reading is deduplicated against a table loaded under the old "now",
+    * which may hold none of the rows it repeats -- so the log gains a copy of
+    * every one of them. The reload is seconds away; the sensor sends again. */
+   if (logs_stale()) {
+      LOGI("%s %d mg/dL deferred: the logs are being re-read for a new clock",
+           what, mg_dl);
+      return 1;
+   }
+   return 0;
+}
+
 int pancra_glucose(int link, int mg_dl, int trend, int age_s)
 {
    struct prefs sp;
    settings_get(&sp);
    shell_where("pancra_glucose");
+   anchor_clock(link, src_for_link(link));
+   if (clock_refuses("glucose", mg_dl))
+      return 0;
    /* THE GATE IS app/ingest.c, so a test can reach it.
     *
     * Both of these checks lived here, where nothing could: a review widened
@@ -350,10 +393,13 @@ int pancra_backfill(int link, int mg_dl, int trend, int age_s)
       LOGI("backfill age %d s outside the requested window, ignored", age_s);
       return 0;
    }
-   long t = realtime_s() - age_s;
    /* Same per-link attribution as the live path (see src_for_link): a
     * backfill arrives on the link of the sensor that buffered it. */
    int src = src_for_link(link);
+   anchor_clock(link, src);
+   if (clock_refuses("backfill", mg_dl))
+      return 0;
+   long t = realtime_s() - age_s;
    if (src < 0) {
       /* THE SAME GATE AS THE LIVE PATH, and for the same reason: any slot at
        * all makes 0 a value that already names a device on this phone. */

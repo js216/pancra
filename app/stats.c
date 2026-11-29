@@ -15,7 +15,7 @@
 #include "sensors.h"    /* KIND_BGM / KIND_CGM: fingersticks are excluded */
 #include "store.h"      /* store_spans: who was primary before the record */
 #include "streak.h" /* read_lead, READ_LEAD_*: which sensor a row counts for */
-#include <stdio.h>      /* SEEK_SET / SEEK_END */
+#include <stdio.h>  /* SEEK_SET / SEEK_END */
 #include <stdlib.h>
 #include <string.h> /* memcpy: the chunked replay carries partial lines */
 
@@ -396,10 +396,10 @@ enum load_result stat_load(const char *readings_path)
 /* THE PRIVATE RING A REBUILD IS BUILDING, between prepare and publish.
  *
  * NULL except during a rebuild. It is only ever touched by the sync worker
- * (pancra_logs_reload is called from syncjni_restore and nowhere else), so it
- * needs no lock of its own -- and it deliberately holds no reference to the
- * live ring, which is the property that lets a frame keep rendering the old
- * numbers, whole, for as long as the parse takes. */
+ * (pancra_logs_reload runs there and nowhere else), so it needs no lock of
+ * its own -- and it deliberately holds no reference to the live ring, which
+ * is the property that lets a frame keep rendering the old numbers, whole,
+ * for as long as the parse takes. */
 static struct hourbucket *g_rebuild;
 static long g_rebuild_oldest;
 

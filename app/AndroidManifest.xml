@@ -53,6 +53,8 @@
        when STEP COUNTING is switched on, and the feature ships off. -->
   <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
   <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <!-- PancraBoot: say at boot that nothing is monitoring until the app opens -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <!-- keep the process alive through Doze (user grants via the system dialog) -->
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
   <!-- REMOTE push: POST each new datapoint to the user-configured server -->
@@ -100,6 +102,20 @@
     <service android:name=".PancraService"
              android:foregroundServiceType="connectedDevice"
              android:exported="false"/>
+    <!-- A restart leaves the sensor unwatched until the app is opened. This
+         says so, and directBootAware lets it say so before the first unlock,
+         which is when it matters: a phone that restarts in the night sits
+         locked until morning. It reads no app files, so it needs none of the
+         storage that only exists after an unlock. Exported because the
+         broadcasts come from the system. -->
+    <receiver android:name=".PancraBoot"
+              android:exported="true"
+              android:directBootAware="true">
+      <intent-filter>
+        <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>
+        <action android:name="android.intent.action.BOOT_COMPLETED"/>
+      </intent-filter>
+    </receiver>
     <!-- serves the exported CSVs as content:// URIs for the EXPORT DATA share -->
     <provider android:name=".PancraFiles"
               android:authorities="com.jk.pancra.files"

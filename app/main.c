@@ -38,6 +38,7 @@
 #include "linkhealth.h" /* pancra_link_watchdog: the shell's tick drives it */
 #include "loadresult.h" /* LOAD_*: init_data combines the load verdicts */
 #include "log.h"
+#include "logsload.h" /* pancra_clock_watch: a clock jump re-reads the logs */
 #include "menu.h"
 #include "menuview.h"
 #include "meter.h"
@@ -538,7 +539,10 @@ static void steps_pump(void)
    struct prefs sp;
    settings_get(&sp);
    jb_steps_listen(e, jctx, sp.steps_on);
-   if (sp.steps_on)
+   /* NOT WHILE THE CLOCK IS KNOWN TO BE WRONG: a window closed then is filed
+    * months from where it happened. The counter keeps counting, so the steps
+    * are filed once the clock is right, at the instant they are first seen. */
+   if (sp.steps_on && clock_trust() != CLOCK_WRONG)
       steps_tick(realtime_s(), tz_off_now(), jb_steps_count(e));
 }
 
@@ -553,6 +557,9 @@ void shell_service_tick(void)
    /* Repair stranded links. on_timer does this too, on the activity's looper,
     * which is exactly the one that dies. */
    pancra_link_watchdog();
+   /* A clock set under the logs. Same reason: a phone that finds the network
+    * with its screen off does exactly this. */
+   pancra_clock_watch();
    /* Push. Same reason: with the app backgrounded nothing left the phone
     * until it was reopened. */
    pancra_remote_sync();
@@ -798,9 +805,12 @@ static int on_timer(int fd, int events, void *data)
     * onCreate: the foreground service is designed to outlive the activity
     * for days, so across a DST transition every displayed timestamp, and
     * every subsequent meter import, would stay an hour off until a cold
-    * start. */
-   if (g_act && g_act->env && realtime_s() - g_tz_checked > 300) {
-      g_tz_checked = realtime_s();
+    * start. Android also says so the moment it happens (Ble.clockWatch);
+    * this is the net under that. Timed on the monotonic clock, because a
+    * clock set back by months would otherwise hold it off for months. */
+   if (g_act && g_act->env &&
+       (!g_tz_checked || mono_s() - g_tz_checked > 300)) {
+      g_tz_checked = mono_s();
       tz_refresh(g_act->env);
    }
    sensor_reconcile(); /* keep the registry in step with the live session */
@@ -854,6 +864,7 @@ static int on_timer(int fd, int events, void *data)
       }
    }
    pancra_link_watchdog();
+   pancra_clock_watch();
    pairing_tick();
    /* Same atomic test-and-clear the service path uses: whichever consumer
     * wins renders it, and the other does not double-render. */
@@ -1286,6 +1297,10 @@ static void init_data(struct ANativeActivity *activity, JNIEnv *env)
        * reports: a phone that lost one file has lost data whichever file that
        * is. See app/loadresult.h. */
       enum load_result lr = LOAD_ABSENT;
+      /* THE CLOCK THE LOGS BELOW ARE READ AGAINST, taken before the first of
+       * them: a clock that moves from here on leaves them to be read again
+       * (pancra_clock_watch). */
+      logs_mark_loaded(clock_epoch());
       /* Load order is NOT free: the registry resolves the readings, so it
        * has to be read before them (see store_load below).
        *

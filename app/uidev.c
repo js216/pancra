@@ -852,32 +852,23 @@ static int sensor_status_rows(struct ANativeWindow_Buffer *fb,
       char when[20];
       char rel[12];
       char val[36];
-      /* An OLD device has no live session clock, so its STARTED/ENDS/ELAPSED
-       * come from the PERSISTED activation instant rather than `now - clock`.
-       * A live one uses the running clock as before. */
+      /* THE RECORDED ACTIVATION FIRST, for a live sensor exactly as for a
+       * retired one. It was learned from the sensor's own clock, so it is as
+       * exact as the live one -- and it is an instant, where `now - clock` is
+       * only as right as the phone's clock, so a phone whose clock has gone
+       * back by months would date a running session from months ago. It is
+       * also the one fact that survives a reconnect: a live sensor has no
+       * session clock until its first 0x4e of the process. The live clock
+       * answers only for a session whose start the registry has not learned
+       * yet. */
       int have_session = 0;
       long began       = 0;
-      if (!s->old && s->session_seconds > 0) {
-         /* THE LIVE CLOCK WHEN THERE IS ONE: it comes off the sensor's own
-          * 0x4e response and ticks per second, so it is exact. */
+      if (s->activation > 0) {
+         have_session = 1;
+         began        = s->activation;
+      } else if (!s->old && s->session_seconds > 0) {
          have_session = 1;
          began        = m->now - s->session_seconds;
-      } else {
-         /* THE RECORDED ACTIVATION OTHERWISE, for a live sensor exactly as
-          * for a retired one.
-          *
-          * A live sensor has no session clock until its first 0x4e of the
-          * process, and it loses it again on every reconnect -- so between
-          * them this screen answered STARTED, ENDS, ELAPSED and REMAINING
-          * with "--" for a sensor that had been running for two weeks. The
-          * instant it started is not something the link has to re-learn: it
-          * is minted once and kept in the provenance row, which is the same
-          * durable fact the retired-device branch has always used and is
-          * where an ended session's timings come from. The live clock is
-          * preferred only because it is exact to the second, not because it
-          * is the only thing that knows. */
-         have_session = (s->activation > 0);
-         began        = s->activation;
       }
       long len = s->wear_len; /* per-device: override / model / type */
       /* STARTED shows the absolute instant only. The relative age lives in the

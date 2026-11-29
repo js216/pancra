@@ -26,6 +26,7 @@
 #include "jbridge.h"  /* jb_checked: the one exception verdict this app has */
 #include "linkinfo.h" /* pancra_rssi / pancra_devinfo: the other two hooks */
 #include "log.h"      /* LOGI/LOGW: the ONE declaration */
+#include "logsload.h" /* pancra_clock_watch: a set clock re-reads the logs */
 #include "meter.h"
 #include "reading.h"
 #include "remote.h" /* pancra_remote_ok: the push worker's acknowledgement */
@@ -34,6 +35,7 @@
 #include "store.h" /* store_note_screen: the screen beside each reading */
 #include "syncjni.h"
 #include "thread.h" /* the leaf lock over the in-memory codes */
+#include "tzoff.h"  /* tz_refresh: Android says the zone changed */
 #include "util.h"
 #include <jni.h>
 #include <jni_md.h>
@@ -46,7 +48,8 @@
 static jclass g_ble;
 static jobject g_ctx;
 static jmethodID m_connect, m_subscribe, m_write, m_readrssi, m_read,
-    m_startsvc, m_disconnect, m_createbond, m_bondwatch, m_screenwatch;
+    m_startsvc, m_disconnect, m_createbond, m_bondwatch, m_screenwatch,
+    m_clockwatch;
 /* The platform adapter's class, borrowed from the bridge that owns it (it is
  * a global ref there, so this one holds nothing of its own). startService is
  * the only method on it this file calls. */
@@ -344,6 +347,17 @@ static void jni_screen(JNIEnv *e, jclass cls, jint state)
    (void)cls;
    store_note_screen((int)state);
    LOGI("screen: %s", state == 0 ? "off" : state == 1 ? "locked" : "unlocked");
+}
+
+/* THE WALL CLOCK WAS SET, OR THE ZONE CHANGED: the offset every new row is
+ * stamped with is read again now rather than at the next five-minute check,
+ * and a clock that moved has the logs re-read against it. */
+static void jni_clock(JNIEnv *e, jclass cls)
+{
+   (void)cls;
+   tz_refresh(e);
+   pancra_clock_watch();
+   shell_ui_dirty();
 }
 
 static void jni_bond_state(JNIEnv *e, jobject cls, jstring mac, jint state)
@@ -1074,6 +1088,8 @@ int dexble_register(JNIEnv *e, jclass ble, jobject ctx)
    static char s8[]  = "(Ljava/lang/String;I)V";
    static char n12[] = "onScreen";
    static char s12[] = "(I)V";
+   static char n14[] = "onClock";
+   static char s14[] = "()V";
    /* The sync client's entry points. They BLOCK for several round trips --
     * syncRestore for one per missing bucket, so potentially hundreds -- so
     * Java only ever calls them on its push worker, never here. */
@@ -1083,20 +1099,24 @@ int dexble_register(JNIEnv *e, jclass ble, jobject ctx)
    static char s10[]                = "(Ljava/lang/String;Ljava/lang/String;)I";
    static char n11[]                = "syncRestore";
    static char s11[]                = "()I";
+   static char n13[]                = "logsReload";
+   static char s13[]                = "()V";
    static const JNINativeMethod m[] = {
-       {n0,  s0,  (void *)jni_connected   },
-       {n1,  s1,  (void *)jni_disconnected},
-       {n2,  s2,  (void *)jni_notify      },
-       {n3,  s3,  (void *)jni_written     },
-       {n4,  s4,  (void *)jni_rssi        },
-       {n5,  s5,  (void *)jni_read        },
-       {n6,  s6,  (void *)jni_tick        },
-       {n7,  s7,  (void *)jni_remote_ok   },
-       {n8,  s8,  (void *)jni_bond_state  },
-       {n12, s12, (void *)jni_screen      },
-       {n9,  s9,  (void *)syncjni_run     },
-       {n10, s10, (void *)syncjni_pair    },
-       {n11, s11, (void *)syncjni_restore },
+       {n0,  s0,  (void *)jni_connected      },
+       {n1,  s1,  (void *)jni_disconnected   },
+       {n2,  s2,  (void *)jni_notify         },
+       {n3,  s3,  (void *)jni_written        },
+       {n4,  s4,  (void *)jni_rssi           },
+       {n5,  s5,  (void *)jni_read           },
+       {n6,  s6,  (void *)jni_tick           },
+       {n7,  s7,  (void *)jni_remote_ok      },
+       {n8,  s8,  (void *)jni_bond_state     },
+       {n12, s12, (void *)jni_screen         },
+       {n14, s14, (void *)jni_clock          },
+       {n9,  s9,  (void *)syncjni_run        },
+       {n10, s10, (void *)syncjni_pair       },
+       {n11, s11, (void *)syncjni_restore    },
+       {n13, s13, (void *)syncjni_logs_reload},
    };
    /* BUILT IN LOCALS, PUBLISHED AS A PAIR, AND ONLY ONCE THE NATIVES ARE ON
     * THE CLASS.
@@ -1198,6 +1218,10 @@ int dexble_register(JNIEnv *e, jclass ble, jobject ctx)
                                            "(Landroid/content/Context;)V");
    if ((*e)->ExceptionCheck(e))
       (*e)->ExceptionClear(e);
+   m_clockwatch = (*e)->GetStaticMethodID(e, ble, "clockWatch",
+                                          "(Landroid/content/Context;)V");
+   if ((*e)->ExceptionCheck(e))
+      (*e)->ExceptionClear(e);
    /* Start watching bond state right away, not at the first createBond: the
     * sensor can begin pairing on its own (a reconnect after the bond was
     * cleared does exactly that), and those are the transitions the user most
@@ -1208,6 +1232,10 @@ int dexble_register(JNIEnv *e, jclass ble, jobject ctx)
       (*e)->ExceptionClear(e);
    if (m_screenwatch)
       (*e)->CallStaticVoidMethod(e, g_ble, m_screenwatch, g_ctx);
+   if ((*e)->ExceptionCheck(e))
+      (*e)->ExceptionClear(e);
+   if (m_clockwatch)
+      (*e)->CallStaticVoidMethod(e, g_ble, m_clockwatch, g_ctx);
    if ((*e)->ExceptionCheck(e))
       (*e)->ExceptionClear(e);
    if (m_startsvc && g_plat)

@@ -229,8 +229,12 @@ void linkhealth_after_reading(int link, int src, long t, int kept)
       }
       /* Throttle so a persistent hole (records genuinely gone from the
        * sensor) is retried at a sane cadence, not on every reading. */
-      if (gap_from > 0 && now - g_gap_bf_at[bflink] > 120) {
-         g_gap_bf_at[bflink] = now;
+      /* MONOTONIC: a throttle is an interval, and stamped on the wall clock
+       * a clock set months back holds every retry off for those months. */
+      const long mono = mono_s();
+      if (gap_from > 0 &&
+          (!g_gap_bf_at[bflink] || mono - g_gap_bf_at[bflink] > 120)) {
+         g_gap_bf_at[bflink] = mono;
          long span = (now - gap_from) + 300; /* cover the hole plus a margin */
          LOGI("interior gap in window -> backfill span %ld s (retry until "
               "filled)",

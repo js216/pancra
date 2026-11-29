@@ -3,6 +3,7 @@
 // Copyright 2026 Jakob Kastelic
 
 #include "logsload.h"
+#include "clock.h"    /* clock_epoch: the clock the logs were read against */
 #include "exercise.h" /* exercise_load: a restore rewrote it too */
 #include "food.h"     /* food_load: the entries AND their vocabulary */
 #include "insulin.h"
@@ -13,14 +14,19 @@
 #include "status.h" /* set_status: a short load on the restore path */
 #include "steps.h"  /* steps_load: steps.csv is restored like the rest */
 #include "store.h"
+#include "syncjni.h" /* syncjni_reload_request: the reload's worker */
 #include "weight.h"
+#include <stdatomic.h>
+#include <stdint.h>
 
 /* Re-read every log from disk.
  *
- * Only sync_restore needs this: it APPENDS rows to the log files behind the
- * app's back, and nothing in memory knows. Without a reload the rows are on
- * disk and the plot, the statistics and the history still show what they
- * showed before -- which looks exactly like a restore that did nothing.
+ * sync_restore APPENDS rows to the log files behind the app's back, and
+ * nothing in memory knows. Without a reload the rows are on disk and the plot,
+ * the statistics and the history still show what they showed before -- which
+ * looks exactly like a restore that did nothing. A clock jump leaves the same
+ * gap from the other side: the files are right and the "now" they were read
+ * against was not.
  *
  * Same lock discipline as startup: sensors first (readings resolve their
  * source through the registry), then the history under hist_lock, because
@@ -46,6 +52,9 @@
  * the same lock. */
 void pancra_logs_reload(void)
 {
+   /* Taken FIRST: a clock that moves while the files are read leaves them
+    * stale again, and the next heartbeat reads them once more. */
+   const int64_t epoch = clock_epoch();
    /* THE ANSWER IS NOT DISCARDED. This is the one path a MERGED slots.csv and
     * a rewritten sensors.csv arrive on, so it is the likeliest place for
     * either to come back short -- and a short load here silently turns the
@@ -127,5 +136,62 @@ void pancra_logs_reload(void)
     * until the next relaunch, with nothing on screen to say so. */
    if (steps_load() < 0)
       LOGW("restore: the step log could not be re-read whole");
+   logs_mark_loaded(epoch);
    shell_ui_dirty();
+}
+
+/* Written by startup and the sync worker, read by the BLE binder threads and
+ * both heartbeats: numbers on their own, relaxed. */
+static _Atomic int64_t g_logs_epoch;
+static _Atomic int64_t g_stale_since; /* mono_s() first seen stale; 0 = not */
+
+/* HOW LONG READINGS MAY WAIT FOR A RELOAD. It takes seconds; a worker that
+ * has not run it in ten minutes is stuck behind something, and a monitor that
+ * refuses every reading until it comes free is worse than a history read
+ * against the old clock. */
+#define LOGS_STALE_MAX_S 600
+
+void logs_mark_loaded(int64_t epoch)
+{
+   atomic_store_explicit(&g_logs_epoch, epoch, memory_order_relaxed);
+   atomic_store_explicit(&g_stale_since, 0, memory_order_relaxed);
+}
+
+int logs_stale(void)
+{
+   const int64_t d = clock_epoch() -
+                     atomic_load_explicit(&g_logs_epoch, memory_order_relaxed);
+   if (d > -120 && d < 120)
+      return 0;
+   const int64_t now = mono_s();
+   int64_t since     = 0;
+   if (atomic_compare_exchange_strong_explicit(&g_stale_since, &since, now,
+                                               memory_order_relaxed,
+                                               memory_order_relaxed))
+      return 1;
+   if (now - since <= LOGS_STALE_MAX_S)
+      return 1;
+   LOGW("clock moved %lld s ago and the logs were never re-read; recording "
+        "against the history as it is",
+        (long long)(now - since));
+   logs_mark_loaded(clock_epoch());
+   return 0;
+}
+
+void pancra_clock_watch(void)
+{
+   if (!logs_stale())
+      return;
+   const int asked = syncjni_reload_request();
+   if (asked > 0) {
+      LOGI("clock moved (%s): re-reading every log",
+           clock_trust() == CLOCK_MENDED  ? "mended from a sensor"
+           : clock_trust() == CLOCK_WRONG ? "still wrong"
+                                          : "set");
+   } else if (asked < 0) {
+      /* NO WORKER TO RUN IT ON: waiting would refuse readings for good. */
+      LOGW("clock moved and no worker can re-read the logs; recording "
+           "against the history as it is");
+      logs_mark_loaded(clock_epoch());
+   }
 }

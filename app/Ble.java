@@ -69,6 +69,8 @@ public final class Ble {
      * appended after it (store_append), to tell whether dropped and late
      * readings follow the screen. */
     static native void onScreen(int state);
+    /* The wall clock was set or the zone changed. */
+    static native void onClock();
 
     /* THE SYNC CLIENT'S ENTRY POINTS, declared here because RegisterNatives
      * binds natives to a CLASS (app/dexble.c) and this is that class. Nothing
@@ -79,6 +81,8 @@ public final class Ble {
     static native int syncRun();
     static native int syncPair(String email, String code);
     static native int syncRestore();
+    /* Re-read every log, on PancraNet's worker: see logsReloadSoon. */
+    static native void logsReload();
 
     /* Java -> C: the scan of generation `gen` never actually started.
      *
@@ -561,6 +565,38 @@ public final class Ble {
         } catch (Throwable t) {
             screenRx = null;
             Log.i(TAG, "screenWatch: " + t);
+        }
+    }
+
+    private static BroadcastReceiver clockRx;
+
+    /* Follow the wall clock and the zone. A phone that finds a network after
+     * a restart sets its clock by months and its zone by an hour, and every
+     * reading stamped until the app next looked would carry the old ones.
+     * Registered ONCE, at native init, beside screenWatch. */
+    public static synchronized void clockWatch(Context ctx) {
+        if (clockRx != null) return;
+        try {
+            final Context app = ctx.getApplicationContext();
+            clockRx = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    try {
+                        Log.i(TAG, "clock: " + i.getAction());
+                        onClock();
+                    } catch (Throwable t) { Log.i(TAG, "clock rx: " + t); }
+                }
+            };
+            IntentFilter f = new IntentFilter(Intent.ACTION_TIME_CHANGED);
+            f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+            /* Flagged where the platform has the overload: see bondWatch. */
+            try {
+                app.registerReceiver(clockRx, f, Context.RECEIVER_NOT_EXPORTED);
+            } catch (Throwable pre33) {
+                app.registerReceiver(clockRx, f);
+            }
+        } catch (Throwable t) {
+            clockRx = null;
+            Log.i(TAG, "clockWatch: " + t);
         }
     }
 

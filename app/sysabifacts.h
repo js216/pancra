@@ -27,6 +27,7 @@
  * the process to a clock the user and the network can move. */
 _Static_assert(SYS_CLOCK_REALTIME == 0, "CLOCK_REALTIME");
 _Static_assert(SYS_CLOCK_MONOTONIC == 1, "CLOCK_MONOTONIC");
+_Static_assert(SYS_CLOCK_BOOTTIME == 7, "CLOCK_BOOTTIME");
 _Static_assert(SYS_TFD_NONBLOCK == 04000, "TFD_NONBLOCK");
 
 /* struct timespec IS THE ARGUMENT to every one of these calls, and it is

@@ -32,7 +32,8 @@ fetch() {
 for f in \
    readings.csv sensors.csv slots.csv settings.cfg state.gen \
    alarm.cfg remote.cfg rescale.cfg paircode.txt crash.log \
-   insulin.csv weight.csv food.csv foodtypes.csv exercise.csv \
+   insulin.csv weight.csv food.csv foodtypes.csv foodgoals.csv \
+   exercise.csv steps.csv \
    meter.idx meter.sync cal.q stelo.info session.cache \
    stelo.key stelo.key.1 stelo.key.2 stelo.key.3 \
    stelo.key.4 stelo.key.5 stelo.key.6 stelo.key.7 \
