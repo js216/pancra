@@ -671,19 +671,19 @@ int on_input(int fd, int events, void *data)
                   continue;
                }
             }
-            /* THE LOG PLOTS SCRUB -- the weight trend, and the exercise and
-             * insulin logs' daily totals. They live on MENU screens, where
-             * every other target is press-arm/release, so they are handled
-             * here rather than in the main screen's gesture code: a press
-             * picks the nearest point or bar and a drag keeps picking, using
-             * the plot rect the last render recorded.
+            /* THE LOG PLOTS SCRUB -- the weight trend, the exercise and
+             * insulin logs' daily totals, and the food log's bars. They live on
+             * MENU screens, where every other target is press-arm/release, so
+             * they are handled here rather than in the main screen's gesture
+             * code: a press picks the nearest point or bar and a drag keeps
+             * picking, using the plot rect the last render recorded.
              *
-             * ONE BRANCH FOR ALL THREE. Which plot it is, and therefore what
+             * ONE BRANCH FOR ALL FOUR. Which plot it is, and therefore what
              * the picked index means, is ui_log_hit's question -- asked of
              * the frame, which knows the screen. The shell only knows that a
              * finger is inside something scrubbable. */
             if ((cur_screen() == SCR_WTLOG || cur_screen() == SCR_EXLOG ||
-                 cur_screen() == SCR_INSLOG) &&
+                 cur_screen() == SCR_INSLOG || cur_screen() == SCR_FOODLOG) &&
                 (action == AMOTION_EVENT_ACTION_DOWN ||
                  (action == AMOTION_EVENT_ACTION_MOVE && g_log_scrubbing))) {
                for (int i = 0; i < g_hits.n; i++) {

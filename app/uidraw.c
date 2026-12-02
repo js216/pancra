@@ -1551,3 +1551,116 @@ int thresh_off(int mgdl, int ishigh)
 {
    return ishigh ? (mgdl >= AL_ENTRY_MAX) : (mgdl <= 0);
 }
+
+/* ---- A CALENDAR SPAN AND ITS BUTTON ROW (uidraw.h) ---- */
+
+const char *const ui_mon_abbr[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                                     "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+
+int ui_month_of_day(long day)
+{
+   long y  = 0;
+   long mo = 0;
+   long d  = 0;
+   civil_ymd(day, &y, &mo, &d);
+   return (int)((y * 12) + mo - 1);
+}
+
+void span_nav_of(struct span_nav *n, int stored, int year, int cur, int first,
+                 int last)
+{
+   n->cur   = cur;
+   n->first = (first >= 0 && first < cur) ? first : cur;
+   n->last  = (last >= 0 && last < cur) ? last : cur;
+   n->mon   = (stored >= 0 && stored < cur) ? stored : cur;
+   n->year  = year ? 1 : 0;
+}
+
+long span_nav_days(const struct span_nav *n, long *day0)
+{
+   const long y  = n->mon / 12;
+   const long mo = (n->mon % 12) + 1;
+   if (n->year) {
+      *day0 = civil_days(y, 1, 1);
+      return civil_days(y + 1, 1, 1) - *day0;
+   }
+   *day0 = civil_days(y, mo, 1);
+   return civil_days(mo == 12 ? y + 1 : y, mo == 12 ? 1 : mo + 1, 1) - *day0;
+}
+
+void span_nav_name(const struct span_nav *n, char *out, int cap)
+{
+   if (n->year)
+      (void)snprintf(out, (size_t)cap, "%d", n->mon / 12);
+   else
+      (void)snprintf(out, (size_t)cap, "%s %d", ui_mon_abbr[n->mon % 12],
+                     n->mon / 12);
+}
+
+/* One framed button, its label or icon centred, and live only when it goes
+ * somewhere. `lit` frames it bright: the span that is showing. */
+static void span_button(struct ANativeWindow_Buffer *fb, struct hits *h, int x,
+                        int y, int w, int bh, int sc, const char *label,
+                        const uint8_t *icon, int on, int lit, int code, int ix)
+{
+   uint32_t *px = fb->bits;
+   draw_frame(px, fb, x, y, w, bh, lit ? UI_TEXT : UI_MUTED);
+   const uint32_t col = on ? UI_TEXT : UI_MUTED;
+   if (icon) {
+      const int tsc = FONT_TITLE(sc);
+      draw_icon(px, fb, x + ((w - (5 * tsc)) / 2), y + ((bh - (7 * tsc)) / 2),
+                tsc, icon, col);
+   } else {
+      const int lw = ((str_len(label) * 6) - 1) * sc;
+      draw_str(px, fb, x + ((w - lw) / 2), y + ((bh - (7 * sc)) / 2), sc, label,
+               col);
+   }
+   if (on)
+      add_hit_ix(h, ui_rect(x, y, w, bh), code, ix);
+}
+
+/* -Y AND +Y ON A YEAR, where a month's step would leave the same year on the
+ * screen eleven times in twelve. Every destination is worked out here, where
+ * the data's ends are known, and a step is clamped to them. */
+void span_nav_row(struct ANativeWindow_Buffer *fb, struct hits *h,
+                  const struct span_nav *n, int x, int rx, int y, int bh,
+                  int sc, int code_mon, int code_span)
+{
+   const int gap = 2 * sc;
+   const int ew  = (5 * FONT_TITLE(sc)) + (4 * sc);
+   const int mw  = (rx - x - (2 * ew) - (5 * gap)) / 4;
+   int back      = -1;
+   int fwd       = -1;
+   if (n->year) {
+      if (n->mon / 12 > n->first / 12)
+         back = (n->mon - 12 < n->first) ? n->first : n->mon - 12;
+      if (n->mon / 12 < n->cur / 12)
+         fwd = (n->mon + 12 > n->cur) ? n->cur : n->mon + 12;
+   } else {
+      if (n->mon > n->first)
+         back = n->mon - 1;
+      if (n->mon < n->cur)
+         fwd = n->mon + 1;
+   }
+   const int at_first =
+       n->year ? (n->mon / 12 == n->first / 12) : (n->mon == n->first);
+   const int at_last =
+       n->year ? (n->mon / 12 == n->last / 12) : (n->mon == n->last);
+   int bx = x;
+   span_button(fb, h, bx, y, ew, bh, sc, NULL, icon_pg_first, !at_first, 0,
+               code_mon, n->first);
+   bx += ew + gap;
+   span_button(fb, h, bx, y, mw, bh, sc, n->year ? "-Y" : "-M", NULL, back >= 0,
+               0, code_mon, back);
+   bx += mw + gap;
+   span_button(fb, h, bx, y, mw, bh, sc, "MONTH", NULL, 1, !n->year, code_span,
+               0);
+   bx += mw + gap;
+   span_button(fb, h, bx, y, mw, bh, sc, "YEAR", NULL, 1, n->year, code_span,
+               1);
+   bx += mw + gap;
+   span_button(fb, h, bx, y, mw, bh, sc, n->year ? "+Y" : "+M", NULL, fwd >= 0,
+               0, code_mon, fwd);
+   span_button(fb, h, rx - ew, y, ew, bh, sc, NULL, icon_pg_last, !at_last, 0,
+               code_mon, n->last);
+}

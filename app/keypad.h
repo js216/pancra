@@ -103,11 +103,8 @@ enum keypad_mode {
    KP_FOOD_PROT  = 27,
    KP_FOOD_FAT   = 28,
    KP_FOOD_KCAL  = 29,
-   /* The day's goals, from the FOOD LOG. */
-   KP_GOAL_CARBS = 30,
-   KP_GOAL_PROT  = 31,
-   KP_GOAL_FAT   = 32,
-   KP_GOAL_KCAL  = 33,
+   /* The day's calorie goal, from the FOOD LOG. */
+   KP_GOAL_KCAL = 33,
    /* The EDIT EXERCISE form's STOP: a time of day, typed like the start's,
     * that sets the duration rather than the instant. */
    KP_EX_STOP = 34,
@@ -239,7 +236,8 @@ int kp_is_year(enum keypad_mode mode);
  * macros. (Row 0 of the form is TYPE, which opens the picker rather than a
  * keypad, so the dispatcher maps it before reaching here.) */
 enum keypad_mode kp_food_field(int ix);
-/* The FOOD LOG's goal rows, indexed like food.h's macros (FOOD_CARBS...). */
+/* The FOOD LOG's goal, indexed like food.h's macros: FOOD_KCAL is the one
+ * goal it sets, and every other index is KP_NONE. */
 enum keypad_mode kp_goal_field(int ix);
 /* Which food.h macro index a per-gram, portion-total or goal mode edits, or
  * -1. */

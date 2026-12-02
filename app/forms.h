@@ -239,9 +239,13 @@ struct forms_view {
    const char *ex_err; /* why the last CONFIRM was refused; "" = nothing */
    struct ex_rec ex_orig;
    int foodtype_page, foodlog_page, exlog_page;
-   int exlog_tab, inslog_tab; /* the two daily plots' spans */
-   int log_scrub;             /* the bar/point under the finger, or -1 */
-   int scrub;                 /* the glucose plot cursor, -1 = none */
+   int foodchart_mon;  /* the FOOD LOG chart's month: y*12 + m-1, -1 = now */
+   int foodchart_year; /* 1 = the chart shows that month's whole year */
+   int exchart_mon;    /* the EXERCISE LOG plot's month: y*12 + m-1, -1 = now */
+   int exchart_year;   /* 1 = the plot shows that month's whole year */
+   int inslog_tab;     /* the INSULIN LOG plot's span */
+   int log_scrub;      /* the bar/point under the finger, or -1 */
+   int scrub;          /* the glucose plot cursor, -1 = none */
    /* the odds and ends */
    int label_field;
    int rescale_entry;

@@ -1141,29 +1141,10 @@ void render_wtlog(struct ANativeWindow_Buffer *fb, const struct ui_wtview *wt,
  * and a day's insulin no single type. One dot per entry keeps every entry's
  * own category, which is the thing being asked for. */
 
-const int ui_exday_hours[UI_EXDAY_TABS] = {6, 24, 30 * 24, 90 * 24, 0};
-const char *const ui_exday_tab_lbl[UI_EXDAY_TABS] = {"6H", "24H", "1M", "3M",
-                                                     "ALL"};
-
 const int ui_day_days[UI_DAY_TABS]            = {7, 14, 30, 90, 0};
 const char *const ui_day_tab_lbl[UI_DAY_TABS] = {"1W", "2W", "1M", "3M", "ALL"};
 
 #define LOG_PAD 4
-
-/* The EXERCISE LOG's version, over ui_exday_days -- and its ALL tab reaches
- * back to whichever of the TWO logs starts earlier, because the plot draws
- * both and a span that covered only one of them would cut the other off. */
-long exday_from_of(int tab, long now, long oldest_ex, long oldest_step)
-{
-   if (tab < 0 || tab >= UI_EXDAY_TABS)
-      tab = 0;
-   if (ui_exday_hours[tab] > 0)
-      return now - ((long)ui_exday_hours[tab] * 3600);
-   long o = oldest_ex;
-   if (o <= 0 || (oldest_step > 0 && oldest_step < o))
-      o = oldest_step;
-   return (o > 0 && o < now) ? o : now;
-}
 
 long day_from_of(int tab, long now, long oldest)
 {
@@ -1304,9 +1285,8 @@ static int log_py(const struct log_win *w, long v, int py0, int ph, int pad_t,
  * no single y a finger can be near, and log_pick's opening both-axes measure
  * would be comparing a distance in minutes against one in steps and taking
  * whichever came out numerically smaller. There is nothing for it to decide in
- * any case: the day tabs put both series on the same instants, so an x names
- * one DAY and the readout gives both of that day's numbers, and the 24 H tab
- * has only the step buckets on it. */
+ * any case: both series sit on the same instants, so an x names one DAY and
+ * the readout gives both of that day's numbers. */
 static int ex_pick(const struct log_pt *p, int n, long from, long now, int px0,
                    int pw, int sc, int x)
 {
@@ -1400,8 +1380,8 @@ static void log_chrome(uint32_t *px, const struct ANativeWindow_Buffer *fb,
     *
     * `step` > 0 puts them on ROUND INSTANTS -- a whole number of hours in
     * local time -- rather than at even fractions of the window. On a span of
-    * hours the difference is the whole point of the axis: fifths of six hours
-    * land on 07:12 and 08:24, and a reader who wants to know what they were
+    * hours the difference is the whole point of the axis: fifths of a day
+    * land on 04:48 and 09:36, and a reader who wants to know what they were
     * doing at nine has to interpolate between two arbitrary numbers. The
     * window slides with `now`, so these lines drift leftward across the plot
     * while their labels stay put, which is the honest way round.
@@ -1632,7 +1612,7 @@ int ins_points(const struct screen *m, struct log_pt *out, int cap, long *from)
    return n;
 }
 
-/* THE EXERCISE LOG'S TWO SERIES, on whichever grid the chosen tab uses.
+/* THE EXERCISE LOG'S TWO SERIES, one point per day of the span shown.
  *
  * SERIES 0 IS EXERCISE, one point per day carrying every minute exercised
  * that day whatever the level. Not one point per session, and not one series
@@ -1647,27 +1627,9 @@ int ins_points(const struct screen *m, struct log_pt *out, int cap, long *from)
  * each other -- which is the whole reason they share a plot. The scales are
  * not shared; see exlog_plot.
  *
- * THE 24 H TAB IS A DIFFERENT GRID and a different shape. A day of steps is
- * worth seeing at the resolution it was recorded in, so there the buckets are
- * the log's own five minutes and exercise stops being a curve: a day holds
- * one or two sessions, which as a line is two spikes and a lot of floor.
- * `band` takes it instead -- the level in force during each bucket -- and
- * exlog_plot draws that as a strip.
+ * THE GRID IS A CALENDAR SPAN (span_nav): a whole month or a whole year, one
+ * point per day from its first day, up to today.
  */
-/* The start of the bucket `t` falls in, read in one offset `tz_off`. The
- * sub-day buckets use it: an offset is a whole number of quarter hours, so a
- * five-minute bucket starts at the same instant in any zone, and an hour
- * bucket in any zone a whole number of hours off. The day tabs use
- * ex_day_start and ex_day_of, which agree with ex_civil_day. */
-static long ex_floor(long t, long width, long tz_off)
-{
-   const long l = t + tz_off;
-   long d       = l / width;
-   if (l < 0 && (l % width) != 0)
-      d--; /* floor, not the truncation toward zero C division gives */
-   return (d * width) - tz_off;
-}
-
 /* THE CIVIL DAY OF `t`, as a day count, read in the offset in force at `t`
  * -- the offset the EXERCISE LOG table prints its dates in (fmt_date) -- so a
  * session lands in the day its own row names, on either side of a DST
@@ -1742,126 +1704,59 @@ static long ex_secs_of(const struct screen *m, int i)
    return e->dur;
 }
 
-/* HOW WIDE A BUCKET IS on the sub-day tabs, and the ONE place that decides.
- *
- * Six hours of steps is worth seeing at the resolution the log records in.
- * A whole day at that resolution is 288 buckets sharing a few hundred pixels
- * -- a smear rather than data, and a readout that answers "how many steps in
- * these five minutes" when the question a day-long view asks is "when was I
- * moving". An hour is the unit that question comes in.
- *
- * The plot, the exercise band under it, the axis label and the scrub readout
- * must all agree about this number, which is why they ask for it rather than
- * each writing it down. */
-long ex_bucket_for(int hours)
+void ex_span_of(const struct screen *m, struct span_nav *nav)
 {
-   return (hours <= 6) ? STEP_BUCKET_S : 3600;
-}
-
-/* The bucket's name for the axis: whole hours say so, anything shorter says
- * how many minutes it is. */
-void ex_bucket_word(long width, char *out, int n)
-{
-   if (width >= 3600)
-      (void)snprintf(out, (size_t)n, "HOUR");
-   else
-      (void)snprintf(out, (size_t)n, "%ld MIN", width / 60);
-}
-
-int ex_points(const struct screen *m, struct log_pt *out, int cap, long *from,
-              unsigned char *band, int bandcap)
-{
-   int tab = m->food.exlog_tab;
-   if (tab < 0 || tab >= UI_EXDAY_TABS)
-      tab = 0;
-
-   /* ---- A DAY OR LESS: bucketed steps, exercise as a band ---- */
-   if (ui_exday_hours[tab] > 0 && ui_exday_hours[tab] <= 24) {
-      const long width = ex_bucket_for(ui_exday_hours[tab]);
-      const long start = ex_floor(m->now - ((long)ui_exday_hours[tab] * 3600),
-                                  width, m->tz_off);
-      long n = ((ex_floor(m->now, width, m->tz_off) - start) / width) + 1;
-      if (n < 1)
-         n = 1;
-      if (n > cap)
-         n = cap;
-      if (from)
-         *from = start;
-      for (long i = 0; i < n; i++) {
-         out[i].t      = start + (i * width);
-         out[i].v      = 0;
-         out[i].series = 1;
-         out[i].ix     = -1; /* a bucket, not an entry */
+   /* THE ENDS OF THE DATA, over BOTH logs, since the plot draws both: the
+    * older of their first entries, and the newer of their last ones up to
+    * now (a mistyped year is not data any span can show). */
+   int first = -1;
+   int last  = -1;
+   long t0   = 0;
+   if (m->food.nexlog > 0)
+      t0 = m->food.exlog[0].t;
+   if (m->food.nsteps > 0 && (t0 <= 0 || m->food.steps[0].t < t0))
+      t0 = m->food.steps[0].t;
+   if (t0 > 0)
+      first = ui_month_of_day(ex_civil_day(m, t0));
+   long t1 = 0;
+   for (int i = m->food.nexlog - 1; i >= 0 && !t1; i--)
+      if (m->food.exlog[i].t <= m->now)
+         t1 = m->food.exlog[i].t;
+   for (int i = m->food.nsteps - 1; i >= 0; i--) {
+      if (m->food.steps[i].t <= m->now) {
+         if (m->food.steps[i].t > t1)
+            t1 = m->food.steps[i].t;
+         break;
       }
-      int got = 0;
-      for (int i = 0; i < m->food.nsteps; i++) {
-         const long k =
-             (ex_floor(m->food.steps[i].t, width, m->tz_off) - start) / width;
-         if (k >= 0 && k < n) {
-            out[k].v += m->food.steps[i].n;
-            got = 1;
-         }
-      }
-      /* THE OPEN WINDOW, WHILE IT IS STILL EMPTY, IS NOT A DATAPOINT: it has
-       * not closed, so nothing has been written for it and nothing is known
-       * about it. Earlier zeroes stay -- those windows did close, and their
-       * emptiness was observed. */
-      if (n > 0 && out[n - 1].v == 0)
-         n--;
-      /* THE BAND, one entry per bucket, carrying the HARDEST level in force
-       * during it. A bucket straddling the end of one session and the start
-       * of a harder one is coloured by the harder: the strip answers "was I
-       * exercising, and how hard", and the gentler reading would understate
-       * it. */
-      if (band) {
-         const long bn = (n < bandcap) ? n : bandcap;
-         for (long i = 0; i < bn; i++)
-            band[i] = 0;
-         for (int i = 0; i < m->food.nexlog; i++) {
-            const long secs = ex_secs_of(m, i);
-            if (secs <= 0)
-               continue;
-            const struct ex_rec *e = &m->food.exlog[i];
-            long k0                = (e->t - start) / width;
-            long k1                = (e->t + secs - 1 - start) / width;
-            if (e->t < start)
-               k0 = 0;
-            if (k1 >= bn)
-               k1 = bn - 1;
-            if (k0 < 0)
-               k0 = 0;
-            for (long k = k0; k <= k1; k++)
-               if (band[k] < (unsigned char)e->level)
-                  band[k] = (unsigned char)e->level;
-         }
-      }
-      return got ? (int)n : 0;
    }
+   if (t1 > 0)
+      last = ui_month_of_day(ex_civil_day(m, t1));
+   span_nav_of(nav, m->food.exchart_mon, m->food.exchart_year,
+               ui_month_of_day(ex_civil_day(m, m->now)), first, last);
+}
 
-   /* ---- THE DAY TABS: both series, one point per day each ---- */
+int ex_points(const struct screen *m, const struct span_nav *nav,
+              struct log_pt *out, int cap, long *from, long *to)
+{
    /* HALF THE ARRAY EACH. Two series live in one array, so the day count is
     * bounded by half the capacity rather than all of it. */
    const int half = cap / 2;
-   const long f =
-       exday_from_of(tab, m->now, (m->food.nexlog > 0) ? m->food.exlog[0].t : 0,
-                     (m->food.nsteps > 0) ? m->food.steps[0].t : 0);
-   long d0       = ex_civil_day(m, f);
-   const long d1 = ex_civil_day(m, m->now);
-   long n        = (d1 - d0) + 1;
-   if (n < 1)
-      n = 1;
-   if (n > half) {
-      /* CLAMPED FROM THE OLD END, so the right-hand edge stays today.
-       * Dropping the newest days instead would quietly turn a long span into
-       * a chart of some earlier window with nothing on screen to say so. */
-      d0 = d1 - (long)(half - 1);
-      n  = half;
-   }
-   /* The window starts at the first day drawn, not at the raw span start: a
-    * point sits at its day's MIDNIGHT, so a `from` part-way through that day
-    * would put the leftmost point outside the window and drop it. */
+   long d0        = 0;
+   const long len = span_nav_days(nav, &d0);
+   /* The window is the whole span, so day 1 sits at the left edge and the
+    * span's last day at the right whether or not it has come yet; the
+    * points stop at today. */
    if (from)
       *from = ex_day_start(m, d0);
+   if (to)
+      *to = ex_day_start(m, d0 + len);
+   long n = ex_civil_day(m, m->now) - d0 + 1;
+   if (n > len)
+      n = len;
+   if (n > half)
+      n = half;
+   if (n < 1)
+      return 0;
    for (long i = 0; i < n; i++) {
       out[i].t          = ex_day_start(m, d0 + i);
       out[i].v          = 0;
@@ -1902,6 +1797,71 @@ int ex_points(const struct screen *m, struct log_pt *out, int cap, long *from,
    return (int)(2 * n);
 }
 
+int ex_step_avg(const struct log_pt *p, int n, long *avg)
+{
+   /* THE DAYS THAT COUNTED STEPS. A day with none is the counter off or the
+    * phone left behind, not a day of standing still, and averaging it in
+    * would make the span before counting began look sedentary. TODAY IS
+    * LEFT OUT while any whole day is in: it is still being counted. */
+   const int half = n / 2;
+   long sum       = 0;
+   long days      = 0;
+   for (int i = half; i < n - 1; i++) {
+      if (p[i].v > 0) {
+         sum += p[i].v;
+         days++;
+      }
+   }
+   if (!days && n > half && p[n - 1].v > 0) {
+      sum  = p[n - 1].v;
+      days = 1;
+   }
+   if (!days)
+      return 0;
+   *avg = (sum + (days / 2)) / days;
+   return 1;
+}
+
+/* THE RUNNING AVERAGE of one series of the day tabs: the mean of the
+ * EX_AVG_DAYS days ending at each day, over the days that count -- every day
+ * for exercise minutes, where a rest day is a real zero, and only the days
+ * that counted steps for the step series (ex_step_avg says why). 0 where the
+ * window has no day that counts, which leaves a gap in the trace. */
+#define EX_AVG_DAYS 7
+
+static int ex_run_avg(const struct log_pt *p, int i0, int i, int zero_counts,
+                      long *avg)
+{
+   long sum  = 0;
+   long days = 0;
+   for (int k = i; k >= i0 && k > i - EX_AVG_DAYS; k--) {
+      if (p[k].v > 0 || zero_counts) {
+         sum += p[k].v;
+         days++;
+      }
+   }
+   if (!days)
+      return 0;
+   *avg = sum / days;
+   return 1;
+}
+
+/* A line `t` pixels thick from (x0,y0) to (x1,y1). */
+static void thick_line(uint32_t *px, const struct ANativeWindow_Buffer *fb,
+                       int x0, int y0, int x1, int y1, int t, uint32_t col)
+{
+   const int dx = x1 - x0;
+   const int dy = y1 - y0;
+   const int ax = dx < 0 ? -dx : dx;
+   const int ay = dy < 0 ? -dy : dy;
+   const int st = ax > ay ? ax : ay;
+   for (int k = 0; k <= st; k++) {
+      const int cx = st > 0 ? x0 + ((dx * k) / st) : x0;
+      const int cy = st > 0 ? y0 + ((dy * k) / st) : y0;
+      fill_rect(px, fb, cx - (t / 2), cy - (t / 2), t, t, col);
+   }
+}
+
 /* WHERE A VALUE SITS ON ITS OWN AXIS, from zero to that series' maximum.
  *
  * ZERO IS ALWAYS THE FLOOR, unlike log_py's data-relative scale. Both series
@@ -1924,12 +1884,11 @@ static int ex_py(long v, long hi, int py0, int ph, int pad_t, int pad_b)
 }
 
 void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
-                const struct log_pt *p, int n, long from, long now, int px0,
-                int py0, int pw, int ph, int sc, long tz_off, int hilite,
-                const unsigned char *band, long bucket)
+                const struct log_pt *p, int n, long from, long to, int px0,
+                int py0, int pw, int ph, int sc, long tz_off, int hilite)
 {
    struct log_win w;
-   log_window(p, n, from, now, &w);
+   log_window(p, n, from, to, &w);
    draw_frame(px, fb, px0, py0, pw, ph, UI_LOG_FRAME);
    if (!w.n) {
       draw_str(px, fb, px0 + (4 * sc), py0 + (ph / 2), sc, "NO DATA IN RANGE",
@@ -1940,24 +1899,7 @@ void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
    int pad_t     = 0;
    int pad_b     = 0;
    log_pads(ph, sc, &pad_t, &pad_b);
-   /* ROUND HOURS WHEN THE SPAN IS SHORT ENOUGH FOR THEM TO MEAN SOMETHING,
-    * which is exactly when the exercise band is drawn -- both are the sub-day
-    * tabs. The step is the smallest of the usual divisions that still leaves
-    * about four lines on the plot, so six hours is cut at every second hour
-    * and a day at every sixth. */
-   long step = 0;
-   if (band) {
-      static const long cand[] = {3600,      2L * 3600,  3L * 3600,
-                                  6L * 3600, 12L * 3600, 86400};
-      const long want          = (w.tmax - w.tmin) / 5;
-      for (unsigned i = 0; i < sizeof cand / sizeof cand[0]; i++) {
-         step = cand[i];
-         if (cand[i] >= want)
-            break;
-      }
-   }
-   log_chrome(px, fb, &w, px0, py0, pw, ph, sc, tz_off, pad, pad_t, pad_b,
-              step);
+   log_chrome(px, fb, &w, px0, py0, pw, ph, sc, tz_off, pad, pad_t, pad_b, 0);
 
    /* EACH SERIES GETS ITS OWN CEILING. Minutes of exercise and thousands of
     * steps on one scale is not a comparison -- it is the step curve with a
@@ -1967,7 +1909,7 @@ void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
    long hi[2] = {0, 0};
    int cnt[2] = {0, 0};
    for (int i = 0; i < n; i++) {
-      if (p[i].t < from || p[i].t > now)
+      if (p[i].t < from || p[i].t > to)
          continue;
       const int sx = (p[i].series == 1) ? 1 : 0;
       cnt[sx]++;
@@ -1975,25 +1917,8 @@ void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
          hi[sx] = p[i].v;
    }
    static const uint32_t excol[2] = {UI_EX_MOD, UI_MUTED};
-
-   /* THE EXERCISE BAND, on the 24 H tab: a strip below the data showing when a
-    * session was running and how hard, in the same blues the level wears
-    * everywhere else. It sits in the bottom inset rather than over the plot
-    * -- laid across the step trace it would read as a series of its own. */
-   if (band) {
-      const int by = py0 + ph - pad_b + (2 * sc);
-      const int bh = 8 * sc;
-      for (int i = 0; i < n; i++) {
-         if (!band[i] || p[i].t < from || p[i].t > now)
-            continue;
-         const int x0 = log_px(&w, p[i].t, px0, pw, pad);
-         const int x1 = log_px(&w, p[i].t + bucket, px0, pw, pad);
-         int bw       = x1 - x0;
-         if (bw < 1)
-            bw = 1;
-         fill_rect(px, fb, x0, by, bw, bh, ui_ex_color(band[i], UI_EX_LIGHT));
-      }
-   }
+   /* The days, dim under their running average. */
+   static const uint32_t daycol[2] = {UI_EX_DIM, UI_STEPS_DIM};
 
    /* THE AXIS BOUNDS, each against the side it belongs to. The right-hand
     * labels are pushed back by their own width so they end on the margin
@@ -2001,27 +1926,13 @@ void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
    {
       char lab[24];
       if (cnt[0] > 0) {
-         /* Series 0 only ever appears on the day-bucketed tabs -- the short
-          * spans draw exercise as a band instead -- so a point here is always
-          * one day's total, which the dates along the axis already say. */
          (void)snprintf(lab, sizeof lab, "%ld MIN", hi[0]);
          draw_str(px, fb, px0 + (4 * sc), py0 + (3 * sc), sc, lab, excol[0]);
       }
       if (cnt[1] > 0) {
-         /* THE BUCKET IS NAMED ONLY WHERE IT IS SURPRISING. On the spans
-          * drawn five minutes at a time, a bare "700 STEPS" against a spike
-          * reads as a running total or as a day's worth, so the window has to
-          * be spelt out. A day-bucketed tab needs no such note: a point there
-          * IS a day, which the date under it already says, and repeating it
-          * on the axis is a word that tells the reader nothing they are not
-          * looking straight at. */
-         if (band) {
-            char bw[12];
-            ex_bucket_word(bucket, bw, sizeof bw);
-            (void)snprintf(lab, sizeof lab, "%ld STEPS / %s", hi[1], bw);
-         } else {
-            (void)snprintf(lab, sizeof lab, "%ld STEPS", hi[1]);
-         }
+         /* A point IS a day, which the dates along the axis say, so the
+          * ceiling needs no unit of time. */
+         (void)snprintf(lab, sizeof lab, "%ld STEPS", hi[1]);
          const int lw = str_len(lab) * 6 * sc;
          draw_str(px, fb, px0 + pw - (4 * sc) - lw, py0 + (3 * sc), sc, lab,
                   excol[1]);
@@ -2064,8 +1975,7 @@ void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
       int prevy = 0;
       int have  = 0;
       for (int i = 0; i < n; i++) {
-         if (((p[i].series == 1) ? 1 : 0) != sx || p[i].t < from ||
-             p[i].t > now)
+         if (((p[i].series == 1) ? 1 : 0) != sx || p[i].t < from || p[i].t > to)
             continue;
          const int cx = log_px(&w, p[i].t, px0, pw, pad);
          const int cy = ex_py(p[i].v, hi[sx], py0, ph, pad_t, pad_b);
@@ -2077,13 +1987,44 @@ void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
             const int st = ax > ay ? ax : ay;
             for (int k = 1; k <= st && st > 0; k++)
                fill_rect(px, fb, prevx + ((dx * k) / st),
-                         prevy + ((dy * k) / st), sc, sc, excol[sx]);
+                         prevy + ((dy * k) / st), sc, sc, daycol[sx]);
          }
          fill_rect(px, fb, cx - mr, cy - mr, (2 * mr) + 1, (2 * mr) + 1,
-                   excol[sx]);
+                   daycol[sx]);
          prevx = cx;
          prevy = cy;
          have  = 1;
+      }
+   }
+
+   /* THE RUNNING AVERAGES, OVER the daily points: each
+    * series' own bright colour in a heavier line, with the days themselves
+    * in a darker shade of it, so the trend is what the eye follows and every
+    * day still shows through. Series 0 fills the first half of the array and
+    * series 1 the second (ex_points). */
+   {
+      const int half = n / 2;
+      for (int sx = 0; sx < 2; sx++) {
+         const int i0 = sx ? half : 0;
+         const int i1 = sx ? n : half;
+         int prevx    = 0;
+         int prevy    = 0;
+         int have     = 0;
+         for (int i = i0; i < i1; i++) {
+            long a = 0;
+            if (p[i].t < from || p[i].t > to ||
+                !ex_run_avg(p, i0, i, sx == 0, &a)) {
+               have = 0;
+               continue;
+            }
+            const int cx = log_px(&w, p[i].t, px0, pw, pad);
+            const int cy = ex_py(a, hi[sx], py0, ph, pad_t, pad_b);
+            if (have)
+               thick_line(px, fb, prevx, prevy, cx, cy, 3 * sc, excol[sx]);
+            prevx = cx;
+            prevy = cy;
+            have  = 1;
+         }
       }
    }
 
@@ -2094,14 +2035,12 @@ void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
     * resolved to. The readout answers with BOTH series for a day -- that is
     * the whole reason this plot carries two -- so highlighting only one of
     * them left the reader matching a number against an unmarked curve, and
-    * the marked curve was whichever ex_pick happened to reach first. On the
-    * sub-day tabs there is only the step series, so this marks the one point
-    * there is. */
-   if (hilite >= 0 && hilite < n && p[hilite].t >= from && p[hilite].t <= now) {
+    * the marked curve was whichever ex_pick happened to reach first. */
+   if (hilite >= 0 && hilite < n && p[hilite].t >= from && p[hilite].t <= to) {
       const int cx = log_px(&w, p[hilite].t, px0, pw, pad);
       fill_rect(px, fb, cx, py0 + 1, 1, ph - 2, UI_LOG_CURSOR);
       for (int i = 0; i < n; i++) {
-         if (p[i].t != p[hilite].t || p[i].t < from || p[i].t > now)
+         if (p[i].t != p[hilite].t || p[i].t < from || p[i].t > to)
             continue;
          const int sx = (p[i].series == 1) ? 1 : 0;
          const int cy = ex_py(p[i].v, hi[sx], py0, ph, pad_t, pad_b);
@@ -2119,12 +2058,17 @@ int ui_log_hit(const struct screen *m, int plot_x, int plot_y, int plot_w,
     * the three that answer. */
    if (m->scr == SCR_WTLOG)
       return ui_wt_hit(m, plot_x, plot_w, sc, x);
+   if (m->scr == SCR_FOODLOG)
+      return food_chart_pick(m, plot_x, plot_w, sc, x);
    struct log_pt pts[UI_LOG_PTS];
    long from = 0;
    int n     = 0;
    if (m->scr == SCR_EXLOG) {
-      n = ex_points(m, pts, UI_LOG_PTS, &from, NULL, 0);
-      return ex_pick(pts, n, from, m->now, plot_x, plot_w, sc, x);
+      struct span_nav nav;
+      ex_span_of(m, &nav);
+      long to = 0;
+      n       = ex_points(m, &nav, pts, UI_LOG_PTS, &from, &to);
+      return ex_pick(pts, n, from, to, plot_x, plot_w, sc, x);
    }
    if (m->scr == SCR_INSLOG)
       n = ins_points(m, pts, UI_LOG_PTS, &from);

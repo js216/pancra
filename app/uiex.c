@@ -241,25 +241,28 @@ void render_exlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
     * find is a direction rather than an answer, and the words promise the tap
     * turns counting on, so anything less makes the line a liar.
     *
-    * TODAY IS THE LOCAL CIVIL DAY (ex_civil_day), the day the plot's own day
-    * buckets agree with, so this figure and the last point of a
-    * day-bucketed tab count the same rows. */
+    * THE LINE IS THE SPAN'S DAILY AVERAGE (ex_step_avg): the plot below is a
+    * month or a year of days, and one day's total says nothing about them. */
+   /* THE SPAN AND ITS TWO SERIES -- see ex_points, which is the only
+    * definition of them and is shared with the scrub picker so the two
+    * cannot resolve against different points. */
+   struct span_nav nav;
+   ex_span_of(m, &nav);
+   struct log_pt pts[UI_LOG_PTS];
+   long from = 0;
+   long to   = 0;
+   int npt   = ex_points(m, &nav, pts, UI_LOG_PTS, &from, &to);
    if (!m->food.steps_on) {
       draw_str(px, fb, x, y, sc, "STEPS OFF, PRESS HERE TO ENABLE", UI_MUTED);
       add_hit_ix(h, ui_rect(0, y - (3 * sc), fb->width, lh + (3 * sc)),
                  MA_STEPS_TOGGLE, 0);
    } else {
-      const long today = ex_civil_day(m, m->now);
-      long tot         = 0;
-      /* Only the last two days can be today; older records are not asked
-       * their day, which costs a time-zone lookup. */
-      for (int i = 0; i < m->food.nsteps; i++) {
-         const long st = m->food.steps[i].t;
-         if (st > m->now - (2L * 86400) && ex_civil_day(m, st) == today)
-            tot += m->food.steps[i].n;
-      }
+      long avg = 0;
       char line[32];
-      (void)snprintf(line, sizeof line, "TODAY %ld STEPS", tot);
+      if (ex_step_avg(pts, npt, &avg))
+         (void)snprintf(line, sizeof line, "AVG %ld STEPS/DAY", avg);
+      else
+         (void)snprintf(line, sizeof line, "AVG -- STEPS/DAY");
       draw_str(px, fb, x, y, sc, line, UI_MUTED);
    }
    y += 2 * lh;
@@ -268,19 +271,20 @@ void render_exlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
       draw_str(px, fb, x, y, sc, "NOTHING LOGGED YET.", UI_MUTED);
       return;
    }
-   /* THE MINUTES-PER-DAY PLOT ON TOP, THE TABLE BELOW IT: see
-    * log_split_of. The plot is a fixed two fifths of the screen, as the
-    * weight log's is, so neither can crowd the other out on a tall or a
-    * short screen. */
-   int tabs_h = 2 * lh;
-   int plot_h = (fb->height * 2) / 5;
-   struct log_split sp;
-   log_split_of(fb->height, y, sc, tabs_h, plot_h, &sp);
-   int plot_top = sp.plot_top;
-   int tabs_y   = sp.tabs_y;
-   tabs_h       = plot_top - tabs_y; /* the target, clipped to hit_top */
-   int nav_y    = sp.nav_y;
-   y            = sp.hdr_y;
+   /* THE PLOT ON TOP, THE TABLE BELOW IT: the span's buttons, the row that
+    * names the span or reads out a day, and the plot, a fixed two fifths of
+    * the screen as the weight log's is, so neither the plot nor the table
+    * can crowd the other out on a tall or a short screen. The buttons sit
+    * where the line after the steps line would be, as the FOOD LOG's do. */
+   y -= lh / 2;
+   const int bh = 20 * sc;
+   span_nav_row(fb, h, &nav, x, rx, y, bh, sc, MA_EXCHART_MON, MA_EXCHART_SPAN);
+   y += bh + (6 * sc);
+   const int row_y    = y;
+   const int plot_top = y + (12 * sc);
+   const int plot_h   = (fb->height * 2) / 5;
+   const int nav_y = fb->height - (fb->height / 24) - lh - (lh / 2) - (6 * sc);
+   y               = plot_top + plot_h + lh;
 
    /* THREE COLUMNS, and the header spaces them to where the rows put them:
     * the instant is 16 characters, the level word and its number take 11 with
@@ -397,114 +401,60 @@ void render_exlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
 
    pager_row(fb, h, x, rx, nav_y, sc, lh, page, npages, MA_EXLOG_PAGE);
 
-   /* THE TWO SERIES AND, ON THE 24 H TAB, THE EXERCISE BAND -- see ex_points,
-    * which is the only definition of either and is shared with the scrub
-    * picker so the two cannot resolve against different points. */
-   int tab = m->food.exlog_tab;
-   if (tab < 0 || tab >= UI_EXDAY_TABS)
-      tab = 0;
-   struct log_pt pts[UI_LOG_PTS];
-   unsigned char band[UI_LOG_PTS];
-   const int by_min = ui_exday_hours[tab] > 0 && ui_exday_hours[tab] <= 24;
-   long from        = 0;
-   int npt =
-       ex_points(m, pts, UI_LOG_PTS, &from, by_min ? band : NULL, UI_LOG_PTS);
-
-   /* Span tabs -- OR the scrub readout, the same swap the weight trend and
-    * the glucose plot both make: while a finger is down the tab row becomes
-    * the value under it, and the tabs come back when it lifts. */
-   int colw  = (fb->width - (2 * x)) / UI_EXDAY_TABS;
-   int trow  = 14 * sc;
-   int laby  = plot_top - trow + ((trow - (7 * sc)) / 2);
+   /* THE ROW OVER THE PLOT: the span and which colour is which, or, while a
+    * finger is on the plot, the day under it -- the same swap the weight
+    * trend and the glucose plot both make. */
    int scrub = m->log_scrub;
    if (scrub >= 0 && scrub < npt) {
       char when[24];
       char val[24];
       char rhs[24];
       fmt_date(pts[scrub].t, m->tz_off, when, sizeof when);
+      /* THE DATE ALONE, AND WITHOUT ITS YEAR: a point is a whole day, not an
+       * instant, so the midnight it carries is not a time worth printing, and
+       * the span's name says the year. */
       char *lhs = when;
-      if (by_min) {
-         /* A FIVE-MINUTE BUCKET IS AN INSTANT, so the clock is what names it;
-          * fmt_date lays out "YYYY-MM-DD HH:MM" and the time is the tail. */
-         if (str_len(when) > 11)
-            lhs = when + 11;
-         /* FOUR, not five: a five-minute window holds a few hundred steps,
-          * and padding out to the ten-thousand guard would spend two columns
-          * of the row on space no bucket ever fills. */
-         (void)snprintf(val, sizeof val, "%4ld %s", pts[scrub].v,
-                        ui_steps_word(pts[scrub].v));
-         /* THE BAND UNDER THE FINGER takes the right-hand zone. The strip is
-          * drawn per bucket and `band` is indexed the same way the points
-          * are, so the level in force at the scrubbed instant is simply
-          * band[scrub] -- which is what makes the bands readable rather than
-          * merely visible, the way the main plot's are. THE WORD ALONE, not
-          * the word and its number: the two say the same thing. */
-         /* A CONSTANT WIDTH, PADDED IN FRONT. The middle field is centred in
-          * what the outer two leave, so a right-hand field that changes width
-          * moves the number -- and this one vanishes entirely the moment the
-          * finger leaves a band, which would jog the step count sideways
-          * exactly where the reader is comparing it against the band. Leading
-          * spaces keep the word flush with the row's right edge while the
-          * field it sits in never changes size. */
-         (void)snprintf(rhs, sizeof rhs, "%8s",
-                        band[scrub] > 0 ? ex_level_word(band[scrub]) : "");
-      } else {
-         /* THE DATE ALONE, AND WITHOUT ITS YEAR: a point is a whole day, not
-          * an instant, so the midnight it carries is not a time worth
-          * printing -- and no span this plot offers is long enough for the
-          * year to be the thing in doubt. */
-         if (str_len(when) > 5)
-            lhs = when + 5;
-         if (str_len(lhs) > 5)
-            lhs[5] = 0; /* "MM-DD" */
-         /* BOTH SERIES FOR THE PICKED DAY, whichever curve the finger landed
-          * on. They are the same day and the plot exists to be read across,
-          * so answering with only the trace that was nearest would make the
-          * reader scrub twice for one question. The day's index within its
-          * series is what pairs them: series 0 fills the first half of the
-          * array and series 1 the second, so the partner sits exactly npt/2
-          * away.
-          *
-          * TWO READINGS, NOT A READING AND A UNIT -- so this is the tab where
-          * the right-hand zone carries the second series instead. Exercise is
-          * what the screen is about and takes the middle; the steps beside it
-          * are the comparison it is there to invite. */
-         const int half   = npt / 2;
-         const int di     = (scrub >= half) ? scrub - half : scrub;
-         const long mins  = (di < half) ? pts[di].v : 0;
-         const long steps = (half + di < npt) ? pts[half + di].v : 0;
-         /* Both numbers right-aligned in fixed fields, for the reason the
-          * main plot's readout sets out: a digit gained or lost must change
-          * the digits and not the position of everything around them. */
-         /* BOTH FIELDS PADDED TO A CONSTANT WIDTH. The right-hand one is
-          * anchored by its end, so its own digits keep their columns either
-          * way -- but the middle field is centred in what the outer two
-          * leave, so anything that changes THEIR width moves it. A day's step
-          * count crossing from three digits to four would otherwise nudge the
-          * minutes along with it. */
-         (void)snprintf(val, sizeof val, "%3ld MIN", mins);
-         (void)snprintf(rhs, sizeof rhs, "%5ld %s", steps,
-                        ui_steps_word(steps));
-      }
-      log_scrub_row(px, fb, x, plot_top - trow, fb->width - (2 * x), sc, 2 * sc,
-                    lhs, val, rhs);
-      /* No tab targets while scrubbing: the row is not showing tabs, and a
-       * target that does not match what is drawn is how a drag ends up
-       * changing the span it was only trying to read. */
+      if (str_len(when) > 5)
+         lhs = when + 5;
+      if (str_len(lhs) > 5)
+         lhs[5] = 0; /* "MM-DD" */
+      /* BOTH SERIES FOR THE PICKED DAY, whichever curve the finger landed on.
+       * They are the same day and the plot exists to be read across, so
+       * answering with only the trace that was nearest would make the reader
+       * scrub twice for one question. The day's index within its series is
+       * what pairs them: series 0 fills the first half of the array and
+       * series 1 the second, so the partner sits exactly npt/2 away.
+       *
+       * Exercise is what the screen is about and takes the middle; the steps
+       * beside it are the comparison it is there to invite. */
+      const int half   = npt / 2;
+      const int di     = (scrub >= half) ? scrub - half : scrub;
+      const long mins  = (di < half) ? pts[di].v : 0;
+      const long steps = (half + di < npt) ? pts[half + di].v : 0;
+      /* BOTH FIELDS PADDED TO A CONSTANT WIDTH. The right-hand one is
+       * anchored by its end, so its own digits keep their columns either
+       * way -- but the middle field is centred in what the outer two leave,
+       * so anything that changes THEIR width moves it. A day's step count
+       * crossing from three digits to four would otherwise nudge the minutes
+       * along with it. */
+      (void)snprintf(val, sizeof val, "%3ld MIN", mins);
+      (void)snprintf(rhs, sizeof rhs, "%5ld %s", steps, ui_steps_word(steps));
+      log_scrub_row(px, fb, x, row_y, fb->width - (2 * x), sc, 2 * sc, lhs, val,
+                    rhs);
    } else {
-      for (int i = 0; i < UI_EXDAY_TABS; i++) {
-         int lw   = str_len(ui_exday_tab_lbl[i]) * 6 * sc;
-         int tabx = x + (i * colw);
-         draw_str(px, fb, tabx + ((colw - lw) / 2), laby, sc,
-                  ui_exday_tab_lbl[i], i == tab ? UI_TEXT : UI_MUTED);
-         add_hit_ix(h, ui_rect(tabx, tabs_y, colw, tabs_h), MA_EXTAB, i);
-      }
+      char span[12];
+      span_nav_name(&nav, span, (int)sizeof span);
+      draw_str(px, fb, x, row_y, sc, span, UI_TEXT);
+      const int cw = 6 * sc;
+      draw_str(px, fb, rx - (str_len("STEPS") * cw), row_y, sc, "STEPS",
+               UI_MUTED);
+      draw_str(px, fb, rx - (str_len("MIN STEPS") * cw), row_y, sc, "MIN",
+               UI_EX_MOD);
    }
 
    int pw = fb->width - (2 * x);
-   exlog_plot(px, fb, pts, npt, from, m->now, x, plot_top, pw, plot_h, sc,
-              m->tz_off, scrub, by_min ? band : NULL,
-              ex_bucket_for(ui_exday_hours[tab]));
+   exlog_plot(px, fb, pts, npt, from, to, x, plot_top, pw, plot_h, sc,
+              m->tz_off, scrub);
    /* arg carries sc: the shell needs the SAME scale the plot was drawn at to
     * map a finger x back to an entry, and re-deriving it there would be a
     * second copy of the layout that can drift. */

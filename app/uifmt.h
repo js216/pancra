@@ -181,20 +181,6 @@ extern const int ui_wt_days[UI_WT_TABS];
 extern const int ui_day_days[UI_DAY_TABS];
 extern const char *const ui_day_tab_lbl[UI_DAY_TABS];
 
-/* THE EXERCISE LOG'S OWN SPANS.
- *
- * A separate set from ui_day_days because this plot carries the STEP COUNT as
- * a second series, and a day of steps is worth seeing five minutes at a time
- * -- a resolution the insulin plot, which shares ui_day_days, has no use for.
- *
- * IN HOURS, not days, because two of the spans are shorter than one: the
- * six-hour view is the one that answers "what have I done this morning". 0 is
- * ALL, the same sentinel ui_day_days uses. Spans of a day or less are drawn on
- * the five-minute grid the step log records in; longer ones by day. */
-#define UI_EXDAY_TABS 5
-extern const int ui_exday_hours[UI_EXDAY_TABS];
-extern const char *const ui_exday_tab_lbl[UI_EXDAY_TABS];
-
 /* THE MOST DAYS A BUCKETED PLOT WILL DRAW, which is what sizes the array the
  * renderer lays out on its stack. A year: past that the bars are thinner than
  * the gaps between them and the chart stops being readable before it stops

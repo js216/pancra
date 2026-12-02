@@ -94,6 +94,11 @@ void meter_release_link(int link);
 
 int meter_busy(void);             /* a protocol exchange is running */
 int meter_armed(const char *mac); /* this meter has a connect outstanding */
+/* This meter was heard advertising. If its standing connect is still waiting
+ * to latch, the tick re-issues it once the connect has had its head start
+ * (meter.c, REISSUE_AFTER_S): a meter advertising is awake and in range, and
+ * a connect that has not latched by then can miss the whole wake. */
+void meter_advert_unlatched(const char *mac);
 /* A free link CLAIMED for this meter's address, or -1. The search and the
  * claim are one step inside the driver: a link that reads free and is taken
  * by a binder thread before the caller uses it would be handed to two devices

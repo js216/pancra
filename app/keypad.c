@@ -3,6 +3,7 @@
 // Copyright 2026 Jakob Kastelic
 
 #include "keypad.h"
+#include "foodrow.h" /* FOOD_KCAL: the one goal the FOOD LOG sets */
 
 /* ONE ROW PER MODE. Two tables -- titles in the renderer, slot counts beside
  * them -- indexed by the same integer and maintained separately is how a mode
@@ -77,14 +78,11 @@ static const struct kp_info g_modes[KP_NMODES] = {
     [KP_FOOD_PROT_T]  = {"PROTEIN TOTAL", 5, 0, KP_UNIT_G,    1, 0, 0},
     [KP_FOOD_FAT_T]   = {"FAT TOTAL",     5, 0, KP_UNIT_G,    1, 0, 0},
     [KP_FOOD_KCAL_T]  = {"KCAL TOTAL",    4, 0, KP_UNIT_NONE, 0, 0, 0},
-    /* THE DAY'S GOALS, whole numbers: grams in three slots, kcal in four --
-     * exactly foodrow.h's ceilings (FOOD_GOAL_G_MAX, FOOD_GOAL_KCAL_MAX). */
-    [KP_GOAL_CARBS] = {"CARBS GOAL",    3, 0, KP_UNIT_G,    0, 0, 0},
-    [KP_GOAL_PROT]  = {"PROTEIN GOAL",  3, 0, KP_UNIT_G,    0, 0, 0},
-    [KP_GOAL_FAT]   = {"FAT GOAL",      3, 0, KP_UNIT_G,    0, 0, 0},
-    [KP_GOAL_KCAL]  = {"KCAL GOAL",     4, 0, KP_UNIT_NONE, 0, 0, 0},
-    [KP_GH_YEAR]    = {"YEAR",          4, 0, KP_UNIT_NONE, 0, 0, 0},
-    [KP_GH_MMDD]    = {"DATE (MMDD)",   4, 0, KP_UNIT_NONE, 0, 0, 0},
+    /* THE DAY'S CALORIE GOAL, whole kcal in four slots -- exactly
+     * foodrow.h's ceiling (FOOD_GOAL_KCAL_MAX). */
+    [KP_GOAL_KCAL] = {"KCAL GOAL",     4, 0, KP_UNIT_NONE, 0, 0, 0},
+    [KP_GH_YEAR]   = {"YEAR",          4, 0, KP_UNIT_NONE, 0, 0, 0},
+    [KP_GH_MMDD]   = {"DATE (MMDD)",   4, 0, KP_UNIT_NONE, 0, 0, 0},
 };
 
 /* A mode this build does not define draws nothing and takes nothing. NOT the
@@ -178,9 +176,6 @@ enum kp_form kp_form_of(enum keypad_mode mode)
       case KP_NUDGE_LOW:
       case KP_NUDGE_HIGH:
       case KP_SYNC_CODE:
-      case KP_GOAL_CARBS:
-      case KP_GOAL_PROT:
-      case KP_GOAL_FAT:
       case KP_GOAL_KCAL:
       case KP_GH_YEAR:
       case KP_GH_MMDD:
@@ -259,14 +254,7 @@ int kp_has_dot(enum keypad_mode mode, int mmol_units)
 
 enum keypad_mode kp_goal_field(int ix)
 {
-   /* Indexed like food.h's macros: FOOD_CARBS, FOOD_PROTEIN, FOOD_FAT,
-    * FOOD_KCAL. */
-   static const enum keypad_mode f[] = {KP_GOAL_CARBS, KP_GOAL_PROT,
-                                        KP_GOAL_FAT, KP_GOAL_KCAL};
-
-   if (ix < 0 || ix >= (int)(sizeof f / sizeof f[0]))
-      return KP_NONE;
-   return f[ix];
+   return ix == FOOD_KCAL ? KP_GOAL_KCAL : KP_NONE;
 }
 
 int kp_food_macro(enum keypad_mode mode)
@@ -287,8 +275,5 @@ int kp_food_total(enum keypad_mode mode)
 
 int kp_food_goal(enum keypad_mode mode)
 {
-   for (int k = 0; k < 4; k++)
-      if (kp_goal_field(k) == mode)
-         return k;
-   return -1;
+   return mode == KP_GOAL_KCAL ? FOOD_KCAL : -1;
 }

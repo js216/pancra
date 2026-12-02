@@ -165,33 +165,38 @@ int log_pick(const struct log_pt *p, int n, long from, long now, int px0,
 #define UI_INS_SERIES 2
 extern const uint32_t ui_ins_col[UI_INS_SERIES];
 int ins_points(const struct screen *m, struct log_pt *out, int cap, long *from);
-long exday_from_of(int tab, long now, long oldest_ex, long oldest_step);
 /* The civil day of `t` as a day count, read in the offset in force at `t`:
  * the EXERCISE LOG's TODAY line asks this, and its plot's day buckets
  * (ex_day_start, ex_day_of) agree with it, so the total and the point beside
  * it count the same rows. */
 long ex_civil_day(const struct screen *m, long t);
 
-/* THE EXERCISE LOG'S PLOT POINTS: series 0 is exercise, series 1 is the step
- * count. The picker asks for them here so a finger resolves against exactly
- * the points that were drawn.
- *
- * `band`, when given, is filled parallel to the points on the 24 H tab: the
- * exercise level in force during each five-minute bucket, 0 for none. It is
- * left untouched on the day-bucketed tabs, where exercise is a curve. */
-int ex_points(const struct screen *m, struct log_pt *out, int cap, long *from,
-              unsigned char *band, int bandcap);
+struct span_nav; /* uidraw.h */
+/* THE EXERCISE LOG'S SPAN: the month or year its plot shows, and the ends
+ * of the exercise and step logs the span's buttons stop at. */
+void ex_span_of(const struct screen *m, struct span_nav *nav);
+
+/* THE EXERCISE LOG'S PLOT POINTS over `nav`: series 0 is exercise, series 1
+ * is the step count, one point per day up to today. `from` and `to` receive
+ * the window, the whole span. The picker asks for them here so a finger
+ * resolves against exactly the points that were drawn. */
+int ex_points(const struct screen *m, const struct span_nav *nav,
+              struct log_pt *out, int cap, long *from, long *to);
 
 /* Draw them: two series that do NOT share a vertical scale, exercise read off
  * the left axis and steps off the right. */
 void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
-                const struct log_pt *p, int n, long from, long now, int px0,
-                int py0, int pw, int ph, int sc, long tz_off, int hilite,
-                const unsigned char *band, long bucket);
+                const struct log_pt *p, int n, long from, long to, int px0,
+                int py0, int pw, int ph, int sc, long tz_off, int hilite);
 
-/* The bucket the sub-day tabs group steps into, and its name for the axis. */
-long ex_bucket_for(int hours);
-void ex_bucket_word(long width, char *out, int n);
+/* The FOOD LOG chart's bar under finger x, or -1: the same slots
+ * render_foodlog draws them in. */
+int food_chart_pick(const struct screen *m, int plot_x, int plot_w, int sc,
+                    int x);
+
+/* The average daily step count over ex_points' output: 1 and *avg set, or
+ * 0 when no day in the span counted steps. */
+int ex_step_avg(const struct log_pt *p, int n, long *avg);
 
 void render_olddev(struct ANativeWindow_Buffer *fb, const struct screen *m,
                    struct hits *h);

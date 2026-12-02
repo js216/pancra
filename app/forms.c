@@ -637,14 +637,16 @@ int kp_commit_number(void)
       }
    } else if (kp_food_macro(g_kp.mode) >= 0) { /* "0.454", "3.89" */
       if (g_kp.len > 0) {
-         /* A FRACTION OF THE FOOD'S WEIGHT, or kcal per gram: at most three
-          * decimal places, like an insulin dose, and refused -- not clamped
-          * -- when outside what food.h stores. */
+         /* A FRACTION OF THE FOOD'S WEIGHT, or kcal per gram: three decimal
+          * places, like an insulin dose, and refused -- not clamped -- when
+          * outside what food.h stores. A fourth place, which ".1234" fits
+          * into the five slots, rounds to the nearest thousandth. */
          const int k = kp_food_macro(g_kp.mode);
          long v      = 0;
          int scale   = 0;
          int dot     = 0;
          int bad     = 0;
+         int up      = 0;
          for (int i = 0; i < g_kp.len; i++) {
             char ch = g_kp.entry[i];
             if (ch == '.') {
@@ -655,12 +657,16 @@ int kp_commit_number(void)
                v = (v * 10) + (ch - '0');
                if (dot)
                   scale++;
-            } else {
-               bad = 1; /* a fourth decimal place */
+            } else if (scale == 3) {
+               up = ch >= '5';
+               scale++;
             }
          }
-         while (scale++ < 3)
+         while (scale < 3) {
             v *= 10;
+            scale++;
+         }
+         v += up;
          if (bad || v > 0x7fffffffL || !food_macro_ok(k, (int)v)) {
             /* WHAT WAS TYPED, IN THE REFUSAL: the entry is cleared, and a
              * bare range leaves nobody able to see which number broke it --
@@ -726,16 +732,14 @@ int kp_commit_number(void)
          g_kp.len = 0;
          keypad_close();
       }
-   } else if (kp_food_goal(g_kp.mode) >= 0) { /* whole grams, or kcal */
+   } else if (kp_food_goal(g_kp.mode) >= 0) { /* whole kcal */
       if (g_kp.len > 0) {
          const int k = kp_food_goal(g_kp.mode);
          long v      = 0;
          for (int i = 0; i < g_kp.len; i++)
             v = (v * 10) + (g_kp.entry[i] - '0');
          if (!food_goal_ok(k, (int)v)) {
-            (void)snprintf(g_kp.err, sizeof g_kp.err, "%s",
-                           k == FOOD_KCAL ? "GOAL MUST BE 0..9999"
-                                          : "GOAL MUST BE 1..999");
+            (void)snprintf(g_kp.err, sizeof g_kp.err, "GOAL MUST BE 0..9999");
             g_kp.len = 0;
             shell_ui_dirty();
             return COMMIT_STAY;

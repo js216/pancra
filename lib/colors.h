@@ -41,6 +41,9 @@
 #define UI_EX_LIGHT 0xFFFF9955U /* level 1 */
 #define UI_EX_MOD   0xFFFF6622U /* level 2                                   */
 #define UI_EX_HARD  0xFFFF3300U /* level 3                                   */
+/* The EXERCISE LOG's days, dimmed under their running averages. */
+#define UI_EX_DIM    0xFF993D14U /* exercise minutes: UI_EX_MOD, darker      */
+#define UI_STEPS_DIM 0xFF505050U /* steps: UI_MUTED, darker */
 
 /* ---- the per-device trace palette (settings.h SET_NCOLORS) ------------- */
 #define UI_SENS_GREEN  0xFF88FF33U /* also the accepted-calibration tick     */
@@ -77,6 +80,11 @@
 #define UI_FOOD_TRACK 0xFF303030U /* a day's total's bar, unfilled */
 #define UI_FOOD_FILL  0xFF55AA55U /* how much of the goal has been eaten */
 #define UI_FOOD_OVER  0xFF3399E6U /* ...and past it: amber */
+/* The FOOD LOG's bar chart: a bar's three segments and its calorie mark. */
+#define UI_FOOD_CARB  0xFF33B8F0U /* carbohydrate: gold */
+#define UI_FOOD_PROT  0xFF5A5AE0U /* protein: red */
+#define UI_FOOD_FAT   0xFFD07AA0U /* fat: violet                              */
+#define UI_FOOD_KCAL  0xFFFFFFFFU /* the calories mark: white */
 #define UI_RANGE_LOW  0xFF0000FFU /* GLUCOSE HISTORY's bar: below 70, red    */
 #define UI_RANGE_IN   0xFF33FF88U /* 70 to 180, the plot's in-range green    */
 #define UI_RANGE_HIGH 0xFF0080FFU /* above 180: orange */

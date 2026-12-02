@@ -828,11 +828,13 @@ static int sensor_status_rows(struct ANativeWindow_Buffer *fb,
       menu_row(fb, h, y, g->sc, g->lh, "LAST SEEN", val, UI_TEXT, -1, 0);
       y += g->lh;
       /* A meter's fingerstick time is DISTINCT from its sync, so it keeps a
-       * separate LAST DATA row; a CGM's LAST SEEN already IS its data time. */
+       * separate LAST DATA row; a CGM's LAST SEEN already IS its data time.
+       * From the whole log (last_any): a meter used once a season has its
+       * newest fingerstick long outside the in-memory window. */
       if (s->have_rec && s->kind == KIND_BGM) {
-         if (s->last > 0) {
-            fmt_date(s->last, m->tz_off, when, sizeof when);
-            fmt_ago(m->now, s->last, rel, sizeof rel);
+         if (s->last_any > 0) {
+            fmt_date(s->last_any, m->tz_off, when, sizeof when);
+            fmt_ago(m->now, s->last_any, rel, sizeof rel);
             (void)snprintf(val, sizeof val, "%s (%s AGO)", when, rel);
          } else {
             (void)snprintf(val, sizeof val, "--");

@@ -515,6 +515,9 @@ struct ui_foodview {
     * like the tail it comes from; the table renders it newest FIRST. */
    const struct food_rec *log;
    int nlog, log_page;
+   /* THE FOOD LOG CHART: the month it is on (year * 12 + month - 1, local;
+    * -1 = the current one) and 1 when it shows that month's whole year. */
+   int chart_mon, chart_year;
    /* THE EXERCISE LOG table (SCR_EXLOG) and the entry SCR_EXEDIT holds, on
     * the same terms: a frame-owned snapshot, oldest first, rendered newest
     * first. `ex_edit` is 1 while an existing row is being corrected -- which
@@ -529,10 +532,12 @@ struct ui_foodview {
     * it is still open" is one rule, and a renderer holding its own copy of it
     * is how the table and the button come to disagree. */
    int exlog_act;
-   int exlog_tab; /* which span the minutes-per-day plot is showing */
+   /* THE EXERCISE LOG PLOT's month (year * 12 + month - 1, local; -1 = the
+    * current one) and 1 when it shows that month's whole year. */
+   int exchart_mon, exchart_year;
    /* STEP COUNT: the switch, whether the counter is actually answering, and
-    * the log tail. The steps are drawn on the EXERCISE LOG's plot, whose span
-    * is exlog_tab, so there is no separate span to carry here. */
+    * the log tail. The steps are drawn on the EXERCISE LOG's plot, over the
+    * same span, so there is no separate span to carry here. */
    int steps_on, steps_live;
    const struct step_rec *steps;
    int nsteps;

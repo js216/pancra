@@ -23,6 +23,7 @@
 #include "tzoff.h"
 #include "util.h"
 #include <jni.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -182,11 +183,17 @@ void meter_unarm_link(int link)
  * still in flight, and with the bit gone it lands in the CGM branch instead,
  * running the Dexcom disconnect logic on a link that has no Dexcom session --
  * which posts "CONNECTION ERROR" after every successful meter sync. */
+/* Per link: the monotonic second a meter on it was heard advertising while
+ * its connect was pending, or 0 (meter_advert_unlatched). Set on the scan's
+ * binder thread, read and cleared on the tick. */
+static _Atomic long g_unlatched[LINK_MAX];
+
 void meter_release_link(int link)
 {
    if (link < 0 || link >= LINK_MAX)
       return;
    msess_idle_set(link, 0); /* no longer waiting on a teardown */
+   atomic_store(&g_unlatched[link], 0);
    driver_link_arm(link, "");
    meter_link_set(link, 0);
 }
@@ -213,6 +220,55 @@ static int meter_link_of(const char *mac)
 int meter_armed(const char *mac)
 {
    return meter_link_of(mac) >= 0;
+}
+
+/* Armed, with no exchange running and no teardown awaited: the connect is
+ * still waiting to latch. */
+static int connect_pending(int link)
+{
+   if (link < 0 || link >= LINK_MAX || msess_busy())
+      return 0;
+   long idle[LINK_MAX];
+   msess_idle_copy(idle, LINK_MAX);
+   return idle[link] == 0;
+}
+
+/* THE HEAD START a standing connect gets before it is re-issued.
+ *
+ * The scanner hears a meter's first advert at the same moment the controller
+ * acts on it, and the connect callback lands a little after both. An advert
+ * in that gap reads exactly like a connect that will never latch, and
+ * re-issuing it then tears down the connection being made. A connect that
+ * works has latched long before REISSUE_AFTER_S; one still pending then has
+ * not, and the rest of a Verio's ~35 s wake is left to sync in. A stamp older
+ * than REISSUE_STALE_S belongs to a wake that is over. */
+#define REISSUE_AFTER_S 8
+#define REISSUE_STALE_S 30
+
+void meter_advert_unlatched(const char *mac)
+{
+   int link = meter_link_of(mac);
+   if (!connect_pending(link))
+      return;
+   long none = 0;
+   (void)atomic_compare_exchange_strong(&g_unlatched[link], &none, mono_s());
+}
+
+/* 1 when the meter on `link` has advertised for REISSUE_AFTER_S with its
+ * connect still pending. Clears the stamp on every answer but "not yet", so
+ * one wake re-issues at most once. */
+static int reissue_due(int link, long now)
+{
+   if (link < 0 || link >= LINK_MAX)
+      return 0;
+   long at = atomic_load(&g_unlatched[link]);
+   if (!at)
+      return 0;
+   long age = now - at;
+   if (connect_pending(link) && age < REISSUE_AFTER_S)
+      return 0;
+   atomic_store(&g_unlatched[link], 0);
+   return connect_pending(link) && age <= REISSUE_STALE_S;
 }
 
 /* A free link a meter may take, or -1.
@@ -548,7 +604,16 @@ static void meter_sync_watchdog_locked(void)
    long now =
        mono_s(); /* a COOLDOWN clock; the block above can take a moment */
    for (int i = 0; i < n; i++) {
-      if (!macs[i][0] || meter_armed(macs[i]))
+      if (!macs[i][0])
+         continue;
+      if (reissue_due(meter_link_of(macs[i]), now)) {
+         LOGI("meter id %d advertised %d s ago, connect not latched -> "
+              "reissue",
+              ids[i], REISSUE_AFTER_S);
+         meter_sync_start(ids[i], macs[i]);
+         return;
+      }
+      if (meter_armed(macs[i]))
          continue;
       /* COOLDOWN after a finished exchange.
        *

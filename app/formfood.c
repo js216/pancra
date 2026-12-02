@@ -21,6 +21,11 @@
 /* The two pages this workflow has: the TYPE PICKER's and the FOOD LOG's. */
 static int g_foodtype_page;
 static int g_foodlog_page;
+/* THE FOOD LOG CHART'S WINDOW: the month it shows, as year * 12 + month - 1
+ * in local time, or -1 for the current one, and whether it shows that
+ * month (0) or the whole year the month is in (1). */
+static int g_foodchart_mon = -1;
+static int g_foodchart_year;
 
 /* THE PICKER IS ALSO WHERE A NEW FOOD IS NAMED: its letter keys type into the
  * shared text entry, which filters the list and, on OK, adds the name typed
@@ -176,11 +181,24 @@ int form_food_action(int action, int ix)
       }
    } else if (action == MA_FOODLOG_OPEN) {
       g_foodlog_page = 0; /* always page one: see the exercise log's note */
+      /* THE CHART OPENS ON THE CURRENT MONTH, for the same reason: the
+       * newest days are what the log is opened for. The span is kept. */
+      g_foodchart_mon = -1;
       nav_go(SCR_FOODLOG);
    } else if (action == MA_FOODLOG_BACK) {
       nav_back();
    } else if (action == MA_FOODLOG_PAGE) {
       g_foodlog_page = ix;
+   } else if (action == MA_FOODCHART_MON) {
+      /* THE DESTINATION IS IN THE HIT, as the pager's is: the renderer knows
+       * where the data starts and ends, and so where |< and >| go. */
+      if (ix >= 0)
+         g_foodchart_mon = ix;
+      forms_set_log_scrub(-1); /* a bar index means nothing in another span */
+   } else if (action == MA_FOODCHART_SPAN) {
+      if (ix == 0 || ix == 1)
+         g_foodchart_year = ix;
+      forms_set_log_scrub(-1);
    } else if (action == MA_FOODTYPE_BACK) {
       nav_back();
    } else if (action == MA_FOOD_EDIT) {
@@ -375,6 +393,8 @@ void form_food_view(struct forms_view *out)
    out->food_orig = g_food.orig;
    for (int k = 0; k < FOOD_NMACRO; k++)
       out->food_macro[k] = g_food.macro[k];
-   out->foodtype_page = g_foodtype_page;
-   out->foodlog_page  = g_foodlog_page;
+   out->foodtype_page  = g_foodtype_page;
+   out->foodlog_page   = g_foodlog_page;
+   out->foodchart_mon  = g_foodchart_mon;
+   out->foodchart_year = g_foodchart_year;
 }

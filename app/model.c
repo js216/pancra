@@ -1403,20 +1403,23 @@ static void build_forms(struct frame_ctx *f, struct screen *m)
     * a frame borrowing it would draw an array being rewritten underneath. */
    if (food_snapshot(&f->foodlog, &f->foodcap, &f->foodn, &f->foodgen) < 0)
       LOGW("model: no memory for the whole food log; showing the newest");
-   m->food.nlog     = f->foodn;
-   m->food.log      = f->foodlog;
-   m->food.log_page = f->fv.foodlog_page;
+   m->food.nlog       = f->foodn;
+   m->food.log        = f->foodlog;
+   m->food.log_page   = f->fv.foodlog_page;
+   m->food.chart_mon  = f->fv.foodchart_mon;
+   m->food.chart_year = f->fv.foodchart_year;
    /* The exercise tail, copied for the same reason: exercise_button_tick can
     * commit a record from the SERVICE thread between frames, which reloads
     * it. */
    if (ex_snapshot(&f->exlog, &f->excap, &f->exn, &f->exgen) < 0)
       LOGW("model: no memory for the whole exercise log; showing the newest");
-   m->food.nexlog     = f->exn;
-   m->food.exlog      = f->exlog;
-   m->food.exlog_page = f->fv.exlog_page;
-   m->food.exlog_tab  = f->fv.exlog_tab;
-   m->food.steps_on   = f->prefs.steps_on;
-   m->food.steps_live = steps_live();
+   m->food.nexlog       = f->exn;
+   m->food.exlog        = f->exlog;
+   m->food.exlog_page   = f->fv.exlog_page;
+   m->food.exchart_mon  = f->fv.exchart_mon;
+   m->food.exchart_year = f->fv.exchart_year;
+   m->food.steps_on     = f->prefs.steps_on;
+   m->food.steps_live   = steps_live();
    /* A COPY, into frame-owned storage, like every other log tail: the sampler
     * appends from a service tick while this frame is being drawn. */
    if (steps_snapshot(&f->steps, &f->stepscap, &f->stepsn, &f->stepsgen) < 0)

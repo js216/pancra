@@ -130,13 +130,14 @@ enum ui_menu {
    /* LOG WEIGHT fields, mirroring MA_INS_EDIT; ix picks one: 0 weight,
     * 1 date, 2 time, 3 year. */
    MA_WT_EDIT,
-   MA_WUNITS,    /* DISPLAY: toggle KG / LB */
-   MA_WT_DELETE, /* EDIT WEIGHT: delete this entry (red) */
-   MA_WTDEL_YES, /* delete confirmation: really delete */
-   MA_WTDEL_NO,  /* delete confirmation: back to the form */
-   MA_WTTAB,     /* ix = tab index */
-   MA_EXTAB,     /* EXERCISE LOG plot: ix = span tab index */
-   MA_INSTAB,    /* INSULIN LOG plot: ix = span tab index */
+   MA_WUNITS,       /* DISPLAY: toggle KG / LB */
+   MA_WT_DELETE,    /* EDIT WEIGHT: delete this entry (red) */
+   MA_WTDEL_YES,    /* delete confirmation: really delete */
+   MA_WTDEL_NO,     /* delete confirmation: back to the form */
+   MA_WTTAB,        /* ix = tab index */
+   MA_EXCHART_MON,  /* EXERCISE LOG plot: show month ix (year*12 + month-1) */
+   MA_EXCHART_SPAN, /* EXERCISE LOG plot: ix 0 = a month, 1 = a year */
+   MA_INSTAB,       /* INSULIN LOG plot: ix = span tab index */
    /* WEIGHT LOG row: ix is the tail index, and opens that entry in the EDIT
     * WEIGHT form. */
    MA_WTLOG_EDIT,
@@ -146,13 +147,15 @@ enum ui_menu {
     * separate decisions -- WHICH food, then HOW MUCH of it -- and the picker
     * is reached from more than one place, so where it goes BACK to is
     * recorded on the way in rather than inferred here. */
-   MA_FOOD_OPEN,     /* ADD menu: start logging food (opens the PICKER) */
-   MA_FOODTYPE_PICK, /* picker: ix = the vocabulary index chosen */
-   MA_FOODTYPE_BACK, /* picker: leave without choosing */
-   MA_FOODPAGE,      /* food picker: go to page ix */
-   MA_FOODGOAL,      /* FOOD LOG: set goal ix (food.h's FOOD_CARBS...) */
-   MA_FOOD_CONFIRM,  /* LOG FOOD: append the entry */
-   MA_FOOD_DISCARD,  /* LOG FOOD: leave without logging */
+   MA_FOOD_OPEN,      /* ADD menu: start logging food (opens the PICKER) */
+   MA_FOODTYPE_PICK,  /* picker: ix = the vocabulary index chosen */
+   MA_FOODTYPE_BACK,  /* picker: leave without choosing */
+   MA_FOODPAGE,       /* food picker: go to page ix */
+   MA_FOODGOAL,       /* FOOD LOG: set the calorie goal (ix FOOD_KCAL) */
+   MA_FOODCHART_MON,  /* FOOD LOG chart: show month ix (year * 12 + month-1) */
+   MA_FOODCHART_SPAN, /* FOOD LOG chart: ix 0 = a month, 1 = a year */
+   MA_FOOD_CONFIRM,   /* LOG FOOD: append the entry */
+   MA_FOOD_DISCARD,   /* LOG FOOD: leave without logging */
    /* LOG FOOD fields, mirroring MA_WT_EDIT; ix picks one: 0 type, 1 grams,
     * 2 time, 3 date, 4 year. */
    MA_FOOD_EDIT,
@@ -331,18 +334,17 @@ enum ui_menu {
  * push a row -- or a control behind it -- past the budget and into add_hit's
  * silent drop.
  *
- * SIZED FROM THE WORST SCREEN, which is the EXERCISE LOG: its close band (1),
- * the steps toggle (1), the four pager buttons, the five span tabs and the
- * plot's scrub target come to TWELVE, and it is the only log screen that
- * carries both a tab row and a scrub area. The insulin and weight logs spend
- * eleven.
+ * SIZED FROM THE WORST SCREENS, the EXERCISE and FOOD LOGS: the close band
+ * (1), the steps toggle or the calorie goal (1), the span's six buttons
+ * (span_nav_row), the plot's scrub target and the four pager buttons come to
+ * THIRTEEN. The insulin and weight logs spend eleven.
  *
- * THIRTEEN, NOT TWELVE, so the worst screen has one target spare. At twelve the
- * exercise log records exactly UI_MAX_HITS on a tall enough window, and the
- * next control added anywhere on it -- or a sixth span tab -- drops the tabs
- * and the scrub target rather than a row, because the rows are recorded first.
+ * FOURTEEN, NOT THIRTEEN, so the worst screen has one target spare: at
+ * exactly UI_MAX_HITS the next control added anywhere on it drops the span
+ * buttons and the scrub target rather than a row, because the rows are
+ * recorded first.
  */
-#define UI_LOG_FIXED 13
+#define UI_LOG_FIXED 14
 
 /* WHAT THE DEVICES SCREEN SPENDS BESIDES ITS ROWS, and what one row costs.
  *

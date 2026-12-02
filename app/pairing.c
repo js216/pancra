@@ -621,19 +621,23 @@ static void jni_on_advert(JNIEnv *env, jclass cls, jstring jname, jstring jmac,
           * "--" signal). A completed sync's connection RSSI refines it
           * afterwards, and this must be recorded BEFORE the sync starts,
           * which persists it. */
-         /* Already armed? Then the controller is initiating on its own and
-          * re-issuing the connect would only cancel and restart it -- during
-          * the one second the meter is awake. With every meter armed that is
-          * the normal case, so this path is now only a fallback for a meter
-          * that could not get a link of its own. */
+         /* AN ARMED METER IS LEFT TO ITS STANDING CONNECT, which the
+          * controller acts on from this same advert -- re-issuing it here
+          * would cancel the connection being made. The background connect
+          * can, rarely, sit unanswered through the whole of a Verio's ~35 s
+          * wake after a fingerstick, so the advert is noted and the tick
+          * re-issues the connect if it has still not latched after a head
+          * start (meter_advert_unlatched). */
          /* Skip, do NOT return: this is still an advertisement the device
           * list below has to record, and returning would silently drop the
           * meter out of the ADD DEVICE list. */
+         /* The registry id, not the address: the id is what every other
+          * meter line keys on and it is meaningless off this phone. */
          if (!meter_armed(mac)) {
-            /* The registry id, not the address: the id is what every other
-             * meter line keys on and it is meaningless off this phone. */
             LOGI("meter id %d advertising, not armed -> connect", mid);
             meter_sync_start(mid, mac);
+         } else {
+            meter_advert_unlatched(mac);
          }
       }
    }
