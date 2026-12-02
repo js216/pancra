@@ -307,9 +307,8 @@ void add_glow(struct hits *h, int slot, struct ui_rect r)
 
 /* THE EXERCISE BUTTON, WHEREVER IT IS DRAWN.
  *
- * It appears in two places now -- the ADD menu's LOG section and, once pinned,
- * the main screen's shortcut row -- and it cannot be an ordinary menu_button
- * in either, because three things about it are not a label: the LEVEL showing
+ * It is one of the main screen's nine buttons, and it cannot be an ordinary
+ * menu_button, because three things about it are not a label: the LEVEL showing
  * on it, the COLOUR that encodes that level, and the bar counting down the
  * settling period. Two copies of that would be two controls able to disagree
  * about one value, which is exactly the objection that kept it off the pin
@@ -330,7 +329,7 @@ void add_glow(struct hits *h, int slot, struct ui_rect r)
  * Returns the y below the button, like menu_button. */
 /* ONE TABLE FOR THE THREE PLACES A LEVEL IS SHOWN.
  *
- * The button on the ADD menu, the row in the log, and the LEVEL field of the
+ * The button on the main screen, the row in the log, and the LEVEL field of the
  * edit form all colour the same three values, and a level that is "moderate
  * orange" on one screen and something else on another is three controls
  * disagreeing about one number. It lived inside the button, which is where it
@@ -339,8 +338,8 @@ void add_glow(struct hits *h, int slot, struct ui_rect r)
  * Only 1..3 get a colour, deepening towards saturated blue, so the blue means
  * "exercise is being recorded" and nothing else does. Level 0 is not a state
  * worth colouring -- it is the ABSENCE of one -- so it takes `rest_col`,
- * whatever the caller's ordinary text is: white in the ADD menu, the dimmer
- * shade on the main screen's shortcut row. It once had a grey of its own,
+ * whatever the caller's ordinary text is: the dimmer shade of the main
+ * screen's buttons. It once had a grey of its own,
  * which made an inactive control look subtly disabled beside identical
  * buttons that were not. */
 /* The label colour that stays readable on `bg`, which is ABGR8888.
@@ -469,8 +468,8 @@ int ui_exercise_button(struct ANativeWindow_Buffer *fb, struct hits *h, int x,
 {
    uint32_t *px = fb->bits;
    /* AT REST IT IS AN ORDINARY BUTTON, and `rest_col` is whatever its
-    * neighbours are drawn in -- white in the ADD menu, the dimmer shade on
-    * the main screen's shortcut row. It had its own grey, which made an
+    * neighbours are drawn in -- the dimmer shade of the main screen's
+    * buttons. It had its own grey, which made an
     * inactive control look subtly disabled next to identical buttons that
     * were not. Level 0 is not a state worth colouring: it is the absence of
     * one.
@@ -1566,14 +1565,21 @@ int ui_month_of_day(long day)
    return (int)((y * 12) + mo - 1);
 }
 
-void span_nav_of(struct span_nav *n, int stored, int year, int cur, int first,
+void span_nav_of(struct span_nav *n, int stored, int span, int cur, int first,
                  int last)
 {
-   n->cur   = cur;
-   n->first = (first >= 0 && first < cur) ? first : cur;
-   n->last  = (last >= 0 && last < cur) ? last : cur;
-   n->mon   = (stored >= 0 && stored < cur) ? stored : cur;
-   n->year  = year ? 1 : 0;
+   n->cur     = cur;
+   n->first   = (first >= 0 && first < cur) ? first : cur;
+   n->last    = (last >= 0 && last < cur) ? last : cur;
+   n->year    = span == SPAN_YEAR;
+   n->quarter = span == SPAN_3M;
+   /* A STORED MONTH MAY RUN PAST THE DATA only as far as a window that still
+    * holds some of it: three months ending two after the last data month
+    * still start in it. */
+   const int hi = n->quarter ? n->last + 2 : n->last;
+   n->mon       = cur;
+   if (stored >= 0)
+      n->mon = stored < hi ? stored : hi;
 }
 
 long span_nav_days(const struct span_nav *n, long *day0)
@@ -1584,7 +1590,9 @@ long span_nav_days(const struct span_nav *n, long *day0)
       *day0 = civil_days(y, 1, 1);
       return civil_days(y + 1, 1, 1) - *day0;
    }
-   *day0 = civil_days(y, mo, 1);
+   /* Three months END with the month shown: it and the two before it. */
+   const int m0 = n->quarter ? n->mon - 2 : n->mon;
+   *day0        = civil_days(m0 / 12, (m0 % 12) + 1, 1);
    return civil_days(mo == 12 ? y + 1 : y, mo == 12 ? 1 : mo + 1, 1) - *day0;
 }
 
@@ -1592,6 +1600,10 @@ void span_nav_name(const struct span_nav *n, char *out, int cap)
 {
    if (n->year)
       (void)snprintf(out, (size_t)cap, "%d", n->mon / 12);
+   else if (n->quarter)
+      (void)snprintf(out, (size_t)cap, "%s-%s %d",
+                     ui_mon_abbr[(n->mon + 10) % 12], ui_mon_abbr[n->mon % 12],
+                     n->mon / 12);
    else
       (void)snprintf(out, (size_t)cap, "%s %d", ui_mon_abbr[n->mon % 12],
                      n->mon / 12);
@@ -1620,44 +1632,55 @@ static void span_button(struct ANativeWindow_Buffer *fb, struct hits *h, int x,
 }
 
 /* -Y AND +Y ON A YEAR, where a month's step would leave the same year on the
- * screen eleven times in twelve. Every destination is worked out here, where
- * the data's ends are known, and a step is clamped to them. */
+ * screen eleven times in twelve; three months step a month at a time. Every
+ * destination is worked out here, where the data's ends are known, and a
+ * step goes only where the window would still hold some data. */
 void span_nav_row(struct ANativeWindow_Buffer *fb, struct hits *h,
                   const struct span_nav *n, int x, int rx, int y, int bh,
-                  int sc, int code_mon, int code_span)
+                  int sc, int code_mon, int code_span, int with_3m)
 {
    const int gap = 2 * sc;
    const int ew  = (5 * FONT_TITLE(sc)) + (4 * sc);
-   const int mw  = (rx - x - (2 * ew) - (5 * gap)) / 4;
-   int back      = -1;
-   int fwd       = -1;
+   const int nm  = with_3m ? 5 : 4; /* the buttons between the two ends */
+   const int mw  = (rx - x - (2 * ew) - ((nm + 1) * gap)) / nm;
+   /* THE FIRST WINDOW: the one that starts in the first data's month. */
+   int start = n->first;
+   if (n->quarter)
+      start = (n->first + 2 > n->cur) ? n->cur : n->first + 2;
+   int back = -1;
+   int fwd  = -1;
    if (n->year) {
       if (n->mon / 12 > n->first / 12)
          back = (n->mon - 12 < n->first) ? n->first : n->mon - 12;
-      if (n->mon / 12 < n->cur / 12)
-         fwd = (n->mon + 12 > n->cur) ? n->cur : n->mon + 12;
+      if (n->mon / 12 < n->last / 12)
+         fwd = (n->mon + 12 > n->last) ? n->last : n->mon + 12;
    } else {
-      if (n->mon > n->first)
+      if (n->mon > start)
          back = n->mon - 1;
-      if (n->mon < n->cur)
+      if (n->mon < (n->quarter ? n->last + 2 : n->last))
          fwd = n->mon + 1;
    }
    const int at_first =
-       n->year ? (n->mon / 12 == n->first / 12) : (n->mon == n->first);
+       n->year ? (n->mon / 12 == n->first / 12) : (n->mon <= start);
    const int at_last =
        n->year ? (n->mon / 12 == n->last / 12) : (n->mon == n->last);
    int bx = x;
    span_button(fb, h, bx, y, ew, bh, sc, NULL, icon_pg_first, !at_first, 0,
-               code_mon, n->first);
+               code_mon, start);
    bx += ew + gap;
    span_button(fb, h, bx, y, mw, bh, sc, n->year ? "-Y" : "-M", NULL, back >= 0,
                0, code_mon, back);
    bx += mw + gap;
-   span_button(fb, h, bx, y, mw, bh, sc, "MONTH", NULL, 1, !n->year, code_span,
-               0);
+   span_button(fb, h, bx, y, mw, bh, sc, "MONTH", NULL, 1,
+               !n->year && !n->quarter, code_span, SPAN_MONTH);
    bx += mw + gap;
+   if (with_3m) {
+      span_button(fb, h, bx, y, mw, bh, sc, "3M", NULL, 1, n->quarter,
+                  code_span, SPAN_3M);
+      bx += mw + gap;
+   }
    span_button(fb, h, bx, y, mw, bh, sc, "YEAR", NULL, 1, n->year, code_span,
-               1);
+               SPAN_YEAR);
    bx += mw + gap;
    span_button(fb, h, bx, y, mw, bh, sc, n->year ? "+Y" : "+M", NULL, fwd >= 0,
                0, code_mon, fwd);

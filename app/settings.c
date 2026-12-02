@@ -12,7 +12,7 @@
  * setfile.c behind app/setpriv.h.
  *
  * What is left here is the preferences file itself: what the screen draws
- * with, what the menus toggle, and the shortcut row. The UI (main.c) owns
+ * with and what the menus toggle. The UI (main.c) owns
  * when to save and load; this owns the format. */
 #include "settings.h"
 #include "alarmlogic.h" /* AL_ENTRY_MAX: alarm_load's bound = the keypad's */
@@ -59,22 +59,6 @@
 /* Insulin plot styling, PER TYPE (index INS_SLOW / INS_FAST): marker
  * shape, ui palette colour, marker size. Defaults: crosses, SLOW white,
  * FAST blue (matching the log table's blue FAST rows). */
-
-/* PINNED BY DEFAULT on a fresh install: SLOW insulin and WEIGHT.
- *
- * Those are the two things logged on a schedule rather than in reaction to
- * something -- once a day, at roughly the same hour -- so they are the two the
- * main screen can save a trip through the ADD menu for on the very first day,
- * before the user has found the PIN column to ask. FAST is deliberately not
- * among them: a correction dose is logged when it happens, not on a routine,
- * and the third slot is left free so the first pin the user chooses has
- * somewhere to go.
- *
- * These are MA_* action codes (see settings.h on why positions are not
- * stored); ui.h is included for exactly these two names. A settings file
- * written before the shortcut fields existed still loads with none pinned --
- * that is an upgrade, not a first install, and silently adding buttons to a
- * main screen someone already knows is not a default, it is a surprise. */
 
 /* Defaulted, not blank: a fresh install that has to be told the server before
  * it can do anything is a fresh install that mostly does not get told. Anyone
@@ -261,87 +245,6 @@ int settings_set_chg_style(int marker, int color, int size)
    return bad ? SETTINGS_UNSAVED : SETTINGS_OK;
 }
 
-/* THE PINNED SHORTCUTS, as the two operations the UI actually performs.
- *
- * The list is DENSE -- the main screen's button row walks it until the first
- * empty slot -- so removing one has to close the gap behind it. That
- * compaction was written out at the call site, in a menu dispatcher, next to
- * the touch-code arithmetic; a pin list with a hole in it silently loses
- * every button after the hole.
- *
- * The WHOLE LIST is the undo unit: a compaction that is half rolled back
- * duplicates one pin and drops another. */
-int settings_pin_add(int id)
-{
-   mutex_lock(&set_lk);
-   int n = 0;
-   for (int i = 0; i < SC_MAX; i++)
-      if (g_p.shortcut[i] > SC_NONE)
-         n++;
-   if (n >= SC_MAX) {
-      mutex_unlock(&set_lk);
-      return SETTINGS_FULL; /* REFUSED, not evicted: the user picked these */
-   }
-   int old[SC_MAX];
-   for (int i = 0; i < SC_MAX; i++)
-      old[i] = g_p.shortcut[i];
-   g_p.shortcut[n] = id;
-   struct save_job j;
-   set_render_settings(&j);
-   mutex_unlock(&set_lk);
-   int bad = set_write_job(&j) != 0;
-   if (bad) {
-      mutex_lock(&set_lk);
-      if (set_gen_now() == j.gen) /* see set_int */
-         for (int i = 0; i < SC_MAX; i++)
-            g_p.shortcut[i] = old[i];
-      mutex_unlock(&set_lk);
-   }
-   return bad ? SETTINGS_UNSAVED : SETTINGS_OK;
-}
-
-int settings_pin_remove(int id)
-{
-   mutex_lock(&set_lk);
-   int at = -1;
-   for (int i = 0; i < SC_MAX; i++)
-      if (g_p.shortcut[i] == id)
-         at = i;
-   if (at < 0) {
-      mutex_unlock(&set_lk);
-      return SETTINGS_OK; /* not pinned: nothing to store, nothing to lose */
-   }
-   int old[SC_MAX];
-   for (int i = 0; i < SC_MAX; i++)
-      old[i] = g_p.shortcut[i];
-   for (int i = at; i < SC_MAX - 1; i++)
-      g_p.shortcut[i] = g_p.shortcut[i + 1];
-   g_p.shortcut[SC_MAX - 1] = SC_NONE;
-   struct save_job j;
-   set_render_settings(&j);
-   mutex_unlock(&set_lk);
-   int bad = set_write_job(&j) != 0;
-   if (bad) {
-      mutex_lock(&set_lk);
-      if (set_gen_now() == j.gen) /* see set_int */
-         for (int i = 0; i < SC_MAX; i++)
-            g_p.shortcut[i] = old[i];
-      mutex_unlock(&set_lk);
-   }
-   return bad ? SETTINGS_UNSAVED : SETTINGS_OK;
-}
-
-int settings_pinned(int id)
-{
-   mutex_lock(&set_lk);
-   int yes = 0;
-   for (int i = 0; i < SC_MAX; i++)
-      if (g_p.shortcut[i] == id)
-         yes = 1;
-   mutex_unlock(&set_lk);
-   return yes;
-}
-
 /* The sync SERVER and ACCOUNT, copied in bounded and persisted. Both were
  * written character by character at the call site. */
 /* THE PAIRING CODE the user typed, stored and persisted in one call. The code
@@ -363,12 +266,10 @@ void set_render_settings(struct save_job *j)
     * parses what it finds and stops, and the tail fields silently revert to
     * their defaults on every launch.
     *
-    * It was 128, which held 23 fields comfortably. Six pins rather than three
-    * makes 26, and the parser accepts up to 9 digits per field, so the
-    * headroom that made 128 obviously safe is no longer obvious. Raised on
-    * both sides at once rather than measured against today's typical values,
-    * because the failure this guards is silent and only appears on the launch
-    * AFTER the one that wrote the long line. */
+    * The line is 34 fields and the parser accepts up to 9 digits per field,
+    * so 256 holds the longest line the fields' bounds allow. Raised on both
+    * sides at once, because the failure this guards is silent and only
+    * appears on the launch AFTER the one that wrote the long line. */
    int n = snprintf(
        j->buf, sizeof j->buf,
        "v%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d "
@@ -377,9 +278,7 @@ void set_render_settings(struct save_job *j)
        g_p.disc, g_p.plot_max, g_p.screen_on, g_p.newdata_mode,
        g_p.ins_marker[0], g_p.ins_color[0], g_p.ins_size[0], g_p.ins_marker[1],
        g_p.ins_color[1], g_p.ins_size[1], g_p.statbar_val, g_p.lockscr_val,
-       g_p.nudge_sound, g_p.nudge_vib, g_p.wunits, g_p.shortcut[0],
-       g_p.shortcut[1], g_p.shortcut[2], g_p.shortcut[3], g_p.shortcut[4],
-       g_p.shortcut[5], g_p.shortcut[6], g_p.shortcut[7], g_p.shortcut[8],
+       g_p.nudge_sound, g_p.nudge_vib, g_p.wunits, 0, 0, 0, 0, 0, 0, 0, 0, 0,
        g_p.best_streak_s, g_p.steps_on, g_p.chg_marker, g_p.chg_color,
        g_p.chg_size);
    set_job_stamp(j, g_settings_path, &written, n, n > 0 && n < 256);
@@ -426,16 +325,39 @@ enum load_result settings_load(void)
            g_settings_path, filever, SETTINGS_VERSION);
       return LOAD_CORRUPT;
    }
-   int v[33] = {
-       g_p.sound_on,      g_p.vib_on,       g_p.orient,      g_p.units,
-       g_p.disc,          g_p.plot_max,     g_p.screen_on,   g_p.newdata_mode,
-       g_p.ins_marker[0], g_p.ins_color[0], g_p.ins_size[0], g_p.ins_marker[1],
-       g_p.ins_color[1],  g_p.ins_size[1],  g_p.statbar_val, g_p.lockscr_val,
-       g_p.nudge_sound,   g_p.nudge_vib,    g_p.wunits,      g_p.shortcut[0],
-       g_p.shortcut[1],   g_p.shortcut[2],  g_p.shortcut[3], g_p.shortcut[4],
-       g_p.shortcut[5],   g_p.shortcut[6],  g_p.shortcut[7], g_p.shortcut[8],
-       g_p.best_streak_s, g_p.steps_on,     g_p.chg_marker,  g_p.chg_color,
-       g_p.chg_size};
+   int v[33] = {g_p.sound_on,
+                g_p.vib_on,
+                g_p.orient,
+                g_p.units,
+                g_p.disc,
+                g_p.plot_max,
+                g_p.screen_on,
+                g_p.newdata_mode,
+                g_p.ins_marker[0],
+                g_p.ins_color[0],
+                g_p.ins_size[0],
+                g_p.ins_marker[1],
+                g_p.ins_color[1],
+                g_p.ins_size[1],
+                g_p.statbar_val,
+                g_p.lockscr_val,
+                g_p.nudge_sound,
+                g_p.nudge_vib,
+                g_p.wunits,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                g_p.best_streak_s,
+                g_p.steps_on,
+                g_p.chg_marker,
+                g_p.chg_color,
+                g_p.chg_size};
    /* VERSION 0 AND VERSION 1 SHARE THIS READER, and that is the migration:
     * v1 added the marker and changed nothing else, so a v0 file is read
     * field-for-field as it always was and is rewritten as v1 at the next
@@ -508,22 +430,8 @@ enum load_result settings_load(void)
    g_p.nudge_sound = v[16] ? 1 : 0;
    g_p.nudge_vib   = v[17] ? 1 : 0;
    g_p.wunits      = v[18] ? WT_LB : WT_KG;
-   /* Fields 19-27: the main-screen shortcuts, all nine together. Compacted so
-    * a hole in the middle -- which nothing writes, but a hand-edited file
-    * could -- cannot leave a live slot stranded behind an empty one. */
-   {
-      int n2 = 0;
-      for (int i = 0; i < SC_MAX; i++) {
-         /* MIGRATED ON THE WAY IN, so everything above this line only ever
-          * sees the schema in settings.h. A file written by an older build
-          * holds MA_* codes here. */
-         int id = shortcut_migrate(v[19 + i]);
-         if (id > SC_NONE)
-            g_p.shortcut[n2++] = id;
-      }
-      while (n2 < SC_MAX)
-         g_p.shortcut[n2++] = SC_NONE;
-   }
+   /* Fields 19-27 are reserved (SET_RESERVED_N, settings.h): read past, not
+    * kept. */
    /* FIELD 28: the best in-range run. An older file stops the loop before it
     * and leaves the default of 0, which reads as "no record yet" -- the next
     * streak of any length becomes the best, which is the truth about what this
@@ -531,11 +439,8 @@ enum load_result settings_load(void)
     * value is a corrupt file, not a person who has been in range since the
     * Bronze Age.
     *
-    * THE INDEX IS A LITERAL, and it is the only field whose position depends on
-    * how many pin slots precede it: SC_MAX of them, and this line is the one
-    * place that dependency is spelled as a number rather than derived. Change
-    * SC_MAX and this index moves with it, or it reads a pin slot as the
-    * record. */
+    * THE INDEX IS A LITERAL, and it is the first field after the reserved
+    * ones: SET_RESERVED_N of them precede it. */
    g_p.best_streak_s = (v[28] >= 0 && v[28] <= BEST_STREAK_MAX) ? v[28] : 0;
    /* Field 29, and OFF is the default an older file leaves standing -- the
     * loop above stops at the first field the file does not have. Step
@@ -549,37 +454,4 @@ enum load_result settings_load(void)
    g_p.chg_color  = (v[31] >= 0 && v[31] < SET_NCOLORS) ? v[31] : 6;
    g_p.chg_size   = (v[32] >= 1 && v[32] <= MARK_SIZE_MAX) ? v[32] : 1;
    return LOAD_OK;
-}
-
-/* See settings.h. The left column is what OLD files hold -- the MA_* codes as
- * they stood when the pins were first added -- and the right is the schema
- * those files are being migrated onto.
- *
- * The numbers are written out rather than referred to by name ON PURPOSE.
- * Naming them would tie this table to whatever ui.h calls those codes TODAY,
- * and the point of the migration is that ui.h's numbering is free to change.
- * A file format is a set of numbers, and these are they. */
-int shortcut_migrate(int stored)
-{
-   static const struct {
-      int legacy;
-      int id;
-   } was[] = {
-       {21,  SC_INS_FAST}, /* MA_INS_FAST    */
-       {23,  SC_INS_SLOW}, /* MA_INS_SLOW    */
-       {25,  SC_INSLOG  }, /* MA_INSLOG_OPEN */
-       {281, SC_WEIGHT  }, /* MA_WT_OPEN     */
-       {282, SC_WTLOG   }, /* MA_WTLOG_OPEN  */
-   };
-
-   if (stored <= SC_NONE)
-      return SC_NONE;
-   if (stored <= SC_ID_LAST)
-      return stored; /* already the new schema */
-   for (unsigned i = 0; i < sizeof was / sizeof was[0]; i++)
-      if (was[i].legacy == stored)
-         return was[i].id;
-   /* A pin this build no longer offers. Dropped rather than kept as a number
-    * nothing can render -- a button with no label is worse than no button. */
-   return SC_NONE;
 }

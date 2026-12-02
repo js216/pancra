@@ -3,7 +3,7 @@
 // Copyright 2026 Jakob Kastelic
 
 #include "colors.h"
-#include "exercise.h" /* EX_SETTLE_S: the pinned button draws its countdown */
+#include "exercise.h" /* EX_SETTLE_S: the EXERCISE button draws its countdown */
 #include "font.h"
 #include "food.h"
 #include "insrow.h"  /* INS_SLOW / INS_FAST: which kind a dose row names */
@@ -55,54 +55,12 @@
  * at least 188 sc wide, and after the corner inset it holds 30 characters, so
  * the line always fits. */
 
-/* HOW THE PINNED SHORTCUTS PACK: how many go on a row, and how many rows that
- * comes to.
- *
- * AT MOST TWO PER ROW UNTIL THERE ARE MORE THAN SIX, THEN THREE, AND NEVER
- * MORE THAN THREE ROWS. A two-wide button holds its full label ("SLOW
- * INSULIN"); a three-wide one starts falling back to the abbreviation, so the
- * tighter packing is spent only once the alternative is a fourth row there is
- * no height for. Nine is three rows of three, and SC_MAX is that same number.
- *
- * BALANCED, NOT FILLED: five pins are 2+2+1, never 2+2+1 arrived at by
- * filling -- the difference shows at seven, where filling gives 3+3+1 and a
- * lone button under two full rows reads as an afterthought. One percol for
- * every row, because the rows must share their columns: two rows of controls
- * that do not line up read as two unrelated groups.
- *
- * ONE DEFINITION, because three places need the answer -- the height budget
- * before the font is chosen, the drawing loop, and the row the '+' sits on --
- * and a layout that disagrees with its own budget overflows the screen. */
-static int pin_rows(int n)
-{
-   const int cap = (n > 6) ? 3 : 2;
-   int rows      = (n + cap - 1) / cap;
-   if (rows > 3)
-      rows = 3;
-   return rows < 1 ? 1 : rows;
-}
-
-static int pin_percol(int n)
-{
-   const int rows = pin_rows(n);
-   const int pc   = (n + rows - 1) / rows;
-   return pc < 1 ? 1 : pc;
-}
-
-/* Is this table entry pinned to the main screen?
- *
- * Pins are stored BY IDENTITY in a list that is a set, so the question is
- * asked of the whole list rather than of one index -- and asking it slot-first
- * is what lets both the count and the drawing walk ui_sc_tab in the same
- * order. SC_NONE never names a table entry, so an empty pin slot cannot
- * match. */
-static int pin_has(const struct ui_prefs *p, int id)
-{
-   for (int i = 0; i < SC_MAX; i++)
-      if (p->shortcut[i] == id)
-         return 1;
-   return 0;
-}
+/* THE NINE BUTTONS PACK THREE TO A ROW, IN THREE ROWS (ui_sc_tab). One
+ * definition, because two places need it -- the height budget before the
+ * font is chosen, and the drawing loop -- and a layout that disagrees with
+ * its own budget overflows the screen. */
+#define BTN_ROWS 3
+#define BTN_COLS 3
 
 /* The CGM that owns the big number, or NULL. Four places open-coded this same
  * scan; the big number, its session line and the plot all have to agree on
@@ -1401,18 +1359,10 @@ static int render_glucose(struct ANativeWindow_Buffer *fb,
       if (landscape) {
          room = (bottom - y - (26 * sc)) - ph;
       } else {
-         int npin = 0;
-         for (int i = 0; i < SC_MAX; i++)
-            if (m->prefs.shortcut[i] > 0)
-               npin++;
-         int nsc = 0;
-         for (int slot = 0; slot < ui_shortcut_count(); slot++)
-            if (pin_has(&m->prefs, ui_shortcut_id(slot)))
-               nsc++;
-         const int nrows  = pin_rows(npin > nsc ? npin : nsc);
+         const int nrows  = BTN_ROWS;
          const int info_y = y + ph + (34 * sc);
          const int limit  = fb->height - (fb->height / 24);
-         const int foot   = (((nrows - 1) * 28) + 24) * sc;
+         const int foot   = nrows * 28 * sc;
          room             = limit - (info_y + (73 * sc) + foot);
       }
       if (room < 0)
@@ -1535,11 +1485,11 @@ static int render_glucose(struct ANativeWindow_Buffer *fb,
    return y;
 }
 
-/* Right/bottom column: the rolling-stats table, the ADD '+' and the alarm
- * banner. What a PRIMARY / STATE / SESSION / PRED table would say rides on the
- * big number itself instead -- the prediction in the label column, the sensor
- * and its countdown on one line under the progress bar -- because that is
- * where the eye already is. */
+/* Right/bottom column: the rolling-stats table and the nine buttons. What a
+ * PRIMARY / STATE / SESSION / PRED table would say rides on the big number
+ * itself instead -- the prediction in the label column, the sensor and its
+ * countdown on one line under the progress bar -- because that is where the eye
+ * already is. */
 /* THE OUT-OF-RANGE BANNER -- STALE / LOW / HIGH.
  *
  * ONLY THE WORDING AND THE COLOUR are decided here; the caller places it.
@@ -1552,8 +1502,7 @@ static int render_glucose(struct ANativeWindow_Buffer *fb,
  *
  * It is now one normal-size row in the band ABOVE the big number: empty space
  * that was going spare, immediately beside the value it qualifies, and above
- * all a place whose height no other block has to bargain for. What it frees at
- * the bottom is what the second row of pinned shortcuts is drawn in.
+ * all a place whose height no other block has to bargain for.
  *
  * Returns the message, or NULL when there is nothing to say, writing the
  * colour through `col`. */
@@ -1584,10 +1533,6 @@ static const char *banner_of(const struct screen *m, uint32_t *col)
    return msg;
 }
 
-/* Defined with the menu renderers below; the main screen's shortcut row needs
- * the SAME framed button the ADD menu draws, so the two cannot drift into
- * looking like different controls for the same action. */
-
 /* `above`: the blank already above `y` -- the pad under whatever the caller
  * drew there -- so the table can be centred between it and the buttons; -1
  * leaves the table where it starts. */
@@ -1605,8 +1550,8 @@ static void render_info(struct ANativeWindow_Buffer *fb, const struct screen *m,
     * because there is no scrolling. The banner is the explicit on-screen
     * indication that the user is out of range, so it must render.
     *
-    * Vertical budget in units of sc: a 7 gap, 4 stats rows (4*16), the '+'
-    * band under them (24), then the banner (7+9 advance, then a 7*5 glyph).
+    * Vertical budget in units of sc: a 7 gap, 4 stats rows (4*16), then the
+    * button rows under them.
     *
     * WIDTH is budgeted on the stats table alone -- 4+5*5 columns plus a units
     * label of up to 6 = 35 -- and nothing else here is wider. An earlier
@@ -1624,28 +1569,15 @@ static void render_info(struct ANativeWindow_Buffer *fb, const struct screen *m,
     *
     * The banner is above the big number now and costs this block nothing, in
     * either orientation, so the orientation test has gone with it. */
-   /* The trailing 3 IS THE '+' ROW'S HIT BOX, not its glyph.
-    *
-    * The 24 above covers the band the '+' is DRAWN in. Its target is three
-    * units taller than that at each edge, so a row whose glyph ends exactly at
-    * the last pixel has a target reaching past it -- drawn on the screen,
-    * partly off it, with a touch target outside the buffer. It went
-    * unnoticed while this block also reserved
-    * 51 units for a banner it drew underneath: that slack was absorbing an
-    * overhang nobody had budgeted. Removing the banner is what exposed it, at
-    * 3120x1440 and 1600x720. */
-   /* AND EVERY SHORTCUT ROW PAST THE FIRST. 28 = the button (25) and the 3 of
-    * air between rows -- rowpitch, below, in the same units.
+   /* AND EVERY BUTTON ROW: 28 = the button (25) and the 3 of air between
+    * rows -- rowpitch, below, in the same units -- the last row's 3 being
+    * its touch target's reach past the frame.
     *
     * Counted HERE, before the scale is chosen, because this block sizes its
     * own font from the space it is given: a row added after the fact does not
     * make the block taller, it makes the block overflow. Every element this
     * function draws has to be in this number before vsc is derived from it. */
-   int npin = 0;
-   for (int i = 0; i < SC_MAX; i++)
-      if (m->prefs.shortcut[i] > 0)
-         npin++;
-   int needv  = 7 + (4 * 16) + 24 + 3 + ((pin_rows(npin) - 1) * 28);
+   int needv  = 7 + (4 * 16) + (BTN_ROWS * 28);
    int availv = fb->height - y;
    int vsc    = availv > 0 ? availv / needv : 1;
    int hsc    = cw / (2 + (35 * 6)); /* 35 = the stats table's fixed width */
@@ -1655,9 +1587,8 @@ static void render_info(struct ANativeWindow_Buffer *fb, const struct screen *m,
       sc = hsc;
    if (sc < 1)
       sc = 1;
-   /* No left-margin x any more: the stats table is CENTRED (tx below) and the
-    * '+' is pinned to the right edge, so nothing on this block hangs off a
-    * left margin. */
+   /* No left margin: the stats table is CENTRED (tx below) and the buttons
+    * span the column. */
    int lh             = 16 * sc; /* row pitch: matches the settings leading */
    const uint32_t col = UI_TEXT_DIM;
 
@@ -1713,92 +1644,39 @@ static void render_info(struct ANativeWindow_Buffer *fb, const struct screen *m,
    const int ty = y; /* where the table's first row starts, before centring */
    y += 4 * lh;
 
-   /* A big '+' just under the stats table and hard right: the ADD entry point
-    * (new device / log insulin / log weight) reachable without a trip through
-    * SETTINGS. It follows the last thing still drawn in this column. Its hit
-    * zone is the whole band right of the table's ink, so the surrounding
-    * space is pressable too -- a bare glyph is a poor target one-handed. */
+   /* THE NINE BUTTONS, under the stats table: three rows of three across the
+    * column's whole width, a margin either side, one character of air
+    * between. Every one is always there, in ui_sc_tab's order, so a control
+    * that logs a medication is in the same place every time it is looked
+    * for. */
    {
-      int psc = FONT_HUGE(sc);
-      int pw  = 6 * psc;
-      int ph  = 7 * psc;
-      int pxx = cx + cw - pw - (2 * sc);
-      /* COUNTED AS RENDERABLE, not as stored.
-       *
-       * A slot can hold a pin this build does not offer -- that is the whole
-       * reason pins are stored by identity and ui_shortcut_slot_by_id can
-       * answer -1 -- and the layout loop below skips those. Counting them here
-       * would shape the rows around buttons that are never drawn: four stored
-       * pins one of which is unknown would reserve two rows and fill them 2+1,
-       * leaving a hole where the missing button would have been. */
-      /* COUNTED BY WALKING THE TABLE, which is the same walk the drawing
-       * loop below makes. Counting the pin list instead would disagree with
-       * it if a stored list ever held one id twice -- the budget would
-       * reserve a button the loop draws once. */
-      int nsc = 0;
-      for (int slot = 0; slot < ui_shortcut_count(); slot++)
-         if (pin_has(&m->prefs, ui_shortcut_id(slot)))
-            nsc++;
-      /* The packing rule and its one definition are pin_rows / pin_percol
-       * above -- the same answer the height budget was derived from. */
-      int nrows  = pin_rows(nsc);
-      int percol = pin_percol(nsc);
       /* Pitch between rows: the button (25*sc, see menu_button) and 3*sc of
-       * air. Named because the '+' is placed from it too. */
-      int rowpitch = (25 * sc) + (3 * sc);
-      /* AIR BETWEEN THE STATS TABLE AND THIS ROW. The table is a block of
-       * numbers and this row is a set of controls, and at 2*sc they touched.
+       * air. */
+      const int rowpitch = (25 * sc) + (3 * sc);
+      /* AIR BETWEEN THE STATS TABLE AND THE BUTTONS. The table is a block of
+       * numbers and the buttons are controls, and at 2*sc they touched.
        *
        * Taken only out of SLACK: try a full line, then half, then none, and
-       * take the first that still leaves the row itself on the screen.
-       *
-       * NOTHING IS HELD BACK FOR THE BANNER, which is above the big number
-       * and not beneath this column: on a short window the air survives here
-       * and the bottom of the column is free for the second shortcut row.
-       *
-       * MEASURED AGAINST THE HIT BOX, which reaches 3*sc below the glyph. The
-       * old test used the glyph alone and was wrong by exactly that much; the
-       * banner's 51*sc was covering the difference, so it only became visible
-       * once the banner moved. */
-      int foot = ((nrows - 1) * rowpitch) + ph + (3 * sc);
-      /* ...AND ABOVE THE SYSTEM GESTURE BAR, the bottom 1/24 of the screen:
-       * a button there is under the swipe that leaves the app. */
+       * take the first that still leaves the last row ABOVE THE SYSTEM
+       * GESTURE BAR, the bottom 1/24 of the screen: a button there is under
+       * the swipe that leaves the app. */
+      const int foot  = ((BTN_ROWS - 1) * rowpitch) + (23 * sc);
       const int limit = fb->height - (fb->height / 24);
       int air         = lh;
       if (y + (2 * sc) + air + foot > limit)
          air = lh / 2;
       if (y + (2 * sc) + air + foot > limit)
          air = 0;
-      int pyy = y + (2 * sc) + air;
-      /* THE '+' SITS ON THE FIRST ROW, always.
-       *
-       * ANCHORED TO THE FIRST ROW, not the last: on the last one its position
-       * depends on how many things happen to be pinned, so the one control
-       * here that opens a whole menu moves whenever an unrelated button is
-       * pinned or unpinned. On the first it is in the same place whatever the
-       * row count, and
-       * the empty space falls BELOW it beside the second row, which reads as
-       * the group of actions having grown rather than the '+' having
-       * wandered. */
-      int plusy = pyy;
+      const int pyy  = y + (2 * sc) + air;
+      const int btop = pyy - (2 * sc); /* the first row's frame */
       /* THE TABLE, CENTRED IN THE SPACE IT HAS, when the caller says how much
        * blank is above it (`above`, the pad under whatever is drawn there).
        * The gap above the header's ink and the gap below the A1C row's ink
-       * to what is next -- the buttons' frames, or, with nothing pinned, the
-       * '+' glyph's first row of ink -- are made equal by moving the table;
-       * the buttons and the '+' stay where the air above them put them, so
-       * this moves the table and nothing else. */
+       * to the buttons' frames are made equal by moving the table; the
+       * buttons stay where the air above them put them. */
       {
          int lift = 0;
          if (above >= 0) {
-            int btop = pyy - (2 * sc);
-            if (nsc == 0) {
-               const uint8_t *pg = glyph_for('+');
-               int r0            = 0;
-               while (pg && r0 < 7 && !pg[r0])
-                  r0++;
-               btop = plusy + (r0 * psc);
-            }
             const int gap_above = above + (ty - y_in);
             const int gap_below = btop - (ty + (3 * lh) + (7 * sc));
             lift                = (gap_above - gap_below) / 2;
@@ -1807,135 +1685,62 @@ static void render_info(struct ANativeWindow_Buffer *fb, const struct screen *m,
             draw_str(px, fb, tx, ty - lift + (r * lh), sc, tab[r],
                      r ? col : UI_MUTED);
       }
-      draw_str(px, fb, pxx, plusy, psc, "+", UI_TEXT_DIM);
-      /* PINNED BUTTONS share the row(s) to the LEFT of the '+'. They divide
-       * whatever the row has left after the plus, so one button is wide and
-       * three are narrow -- the row's edges never move as shortcuts are added
-       * or removed.
-       *
-       * BOTH ROWS TAKE THEIR WIDTH FROM THE FULLER ONE, so the columns line
-       * up. Sizing each row to its own count would make a 3+2 split draw two
-       * different button widths, and two rows of controls that do not share
-       * columns read as two unrelated groups rather than one block.
-       *
-       * The LABEL shrinks, never the font. A button that cannot hold its full
-       * label takes the abbreviation from ui_sc_tab; if even that will not fit
-       * the button is drawn empty rather than clipped, because a half-word on
-       * a control that logs insulin is worse than no word. */
-      int hx0 = tx + tinkw; /* default '+' target start: past the table */
-      if (nsc > 0) {
-         /* ONE CHARACTER of air between the buttons, and the same again
-          * before the '+'. At 2*sc they touched each other and crowded the
-          * plus, which made a row of three read as one segmented control
-          * rather than three separate actions -- and these actions log a
-          * medication, so "which button am I about to press" has to be
-          * obvious. 6*sc is exactly one glyph cell, the same unit the rest of
-          * this screen spaces by. */
-         int sgap = 6 * sc;
-         int rowl = cx + (2 * sc); /* the row's left edge */
-         /* DOUBLE the inter-button gap before the '+'. The plus is a
-          * different kind of control -- it opens the whole ADD menu, where
-          * the buttons beside it each fire one action directly -- so the
-          * break between the group and it should read as larger than the
-          * breaks inside the group. */
-         int rowr   = pxx - (2 * sgap);
-         int availw = rowr - rowl;
-         int bwid   = (availw - ((percol - 1) * sgap)) / percol;
-         if (bwid > 6 * sc) { /* narrower than this and nothing can be read */
-            int slotn = 0;    /* how many pins have been PLACED, not scanned */
-            /* IN THE ADD MENU'S ORDER, NOT THE ORDER THEY WERE PINNED.
+      /* ONE CHARACTER of air between the buttons -- 6*sc, the cell this
+       * screen spaces by -- so a row of three reads as three separate actions
+       * rather than one segmented control. */
+      const int sgap = 6 * sc;
+      const int rowl = cx + (2 * sc);
+      const int rowr = cx + cw - (2 * sc);
+      const int bwid = (rowr - rowl - ((BTN_COLS - 1) * sgap)) / BTN_COLS;
+      if (bwid > 6 * sc) { /* narrower than this and nothing can be read */
+         for (int slot = 0; slot < ui_shortcut_count(); slot++) {
+            const int r    = slot / BTN_COLS;
+            const int c    = slot % BTN_COLS;
+            const int bx   = rowl + (c * (bwid + sgap));
+            const int by   = btop + (r * rowpitch);
+            const int code = ui_shortcut_code(slot);
+            /* THE NAME IF IT FITS, then the short one, then nothing -- a
+             * narrow screen can defeat either. The font never shrinks: a
+             * half-word on a button that logs a medication is worse than no
+             * word.
              *
-             * The pin list is chronological -- it is a set, kept dense, in
-             * whatever sequence the boxes happened to be ticked -- so walking
-             * it laid the buttons out differently on two phones holding the
-             * same four pins, and MOVED them when one was unpinned and
-             * re-pinned. A control that logs a medication must be in the same
-             * place every time it is looked for, and the place a user learns
-             * it from is the menu they pinned it in. So iterate the TABLE and
-             * draw the entries that are pinned, which makes the order a
-             * property of the build rather than of the tapping history.
-             *
-             * ui_shortcut_menu_nth is that order, and it lives beside the ADD
-             * menu's own drawing so the two cannot drift apart. */
-            for (int k = 0; k < ui_shortcut_count(); k++) {
-               const int slot = ui_shortcut_menu_nth(k);
-               if (slot < 0 || !pin_has(&m->prefs, ui_shortcut_id(slot)))
-                  continue;
-               /* COUNTED ON PLACEMENT, never on the loop index: the table
-                * holds entries that are not pinned, so `slot` and the
-                * button's position part company at the first one skipped --
-                * and the row would break where the gap was rather than after
-                * percol buttons. */
-               int r = slotn / percol;
-               int c = slotn % percol;
-               slotn++;
-               int bx   = rowl + (c * (bwid + sgap));
-               int code = ui_shortcut_code(slot);
-               /* THE NAME FOR THIS ROW'S WIDTH, then shorter forms if even
-                * that will not fit -- a narrow screen can defeat any of them.
-                * The font never shrinks: a half-word on a button that logs a
-                * medication is worse than no word. */
-               /* THE BULLET'S WIDTH IS RESERVED BEFORE THE NAME IS PICKED
-                * -- 5*sc of dot and a 6*sc cell of gap. Choosing the label
-                * against the bare button and then drawing a mark beside it
-                * would spend width the fit had already promised to the
-                * words. */
-               const int due   = (code == MA_WT_OPEN && ui_weight_due(m)) ||
-                                 (code == MA_INS_SLOW && ui_slow_ins_due(m));
-               const int mark  = due ? 11 * sc : 0;
-               const char *lbl = ui_shortcut_label(slot, percol);
-               if (((str_len(lbl) * 6) - 1) * sc > bwid - (4 * sc) - mark)
-                  lbl = ui_shortcut_label(slot, 3);
-               if (((str_len(lbl) * 6) - 1) * sc > bwid - (4 * sc) - mark)
-                  lbl = "";
-               /* EXERCISE IS NOT A LABEL. Pinned here it must show the
-                * level it is on, in the colour that encodes it, with the
-                * settling bar -- otherwise the pinned copy and the one in the
-                * ADD menu would disagree about the same value. One function
-                * draws both. */
-               if (code == MA_EXERCISE)
-                  (void)ui_exercise_button(
-                      fb, h, bx, pyy - (2 * sc) + (r * rowpitch), bwid, sc,
-                      m->food.ex_level, m->food.ex_remaining, EX_SETTLE_S, lbl,
-                      UI_TEXT_DIM);
-               /* FOOD LOG carries the day's calorie bar, drawn by the same
-                * function as the ADD menu's copy. */
-               else if (code == MA_FOODLOG_OPEN)
-                  (void)ui_foodlog_button(fb, h, bx,
-                                          pyy - (2 * sc) + (r * rowpitch), bwid,
-                                          sc, m, lbl, UI_TEXT_DIM);
-               /* THE SAME BULLET THE ADD MENU DRAWS, off the same test: the
-                * pinned copy of a button and the one in the menu must never
-                * disagree about what they are saying. */
-               else if (mark)
-                  (void)menu_button_mark(
-                      fb, h, bx, pyy - (2 * sc) + (r * rowpitch), bwid, sc, lbl,
-                      UI_TEXT_DIM, UI_MARK_WT, code, 0);
-               else
-                  (void)menu_button(fb, h, bx, pyy - (2 * sc) + (r * rowpitch),
-                                    bwid, sc, lbl, UI_TEXT_DIM, code, 0);
-            }
-            /* The '+' keeps only the space right of the last button. */
-            hx0 = rowr;
+             * THE BULLET'S WIDTH IS RESERVED BEFORE THE NAME IS PICKED --
+             * 5*sc of dot and a 6*sc cell of gap. Choosing the label against
+             * the bare button and then drawing a mark beside it would spend
+             * width the fit had already promised to the words. */
+            const int due   = (code == MA_WT_OPEN && ui_weight_due(m)) ||
+                              (code == MA_INS_SLOW && ui_slow_ins_due(m));
+            const int mark  = due ? 11 * sc : 0;
+            const char *lbl = ui_shortcut_label(slot, 0);
+            if (((str_len(lbl) * 6) - 1) * sc > bwid - (4 * sc) - mark)
+               lbl = ui_shortcut_label(slot, 1);
+            if (((str_len(lbl) * 6) - 1) * sc > bwid - (4 * sc) - mark)
+               lbl = "";
+            /* EXERCISE IS NOT A LABEL: it shows the level it is on, in the
+             * colour that encodes it, with the settling bar. */
+            if (code == MA_EXERCISE)
+               (void)ui_exercise_button(fb, h, bx, by, bwid, sc,
+                                        m->food.ex_level, m->food.ex_remaining,
+                                        EX_SETTLE_S, lbl, UI_TEXT_DIM);
+            /* FOOD LOG carries the day's calorie bar. */
+            else if (code == MA_FOODLOG_OPEN)
+               (void)ui_foodlog_button(fb, h, bx, by, bwid, sc, m, lbl,
+                                       UI_TEXT_DIM);
+            else if (mark)
+               (void)menu_button_mark(fb, h, bx, by, bwid, sc, lbl, UI_TEXT_DIM,
+                                      UI_MARK_WT, code, 0);
+            else
+               (void)menu_button(fb, h, bx, by, bwid, sc, lbl, UI_TEXT_DIM,
+                                 code, 0);
          }
       }
-      /* Start the target just past the table's actual right ink edge (it is
-       * centred now, and its width follows the units label) -- never so far
-       * right that the target shrinks below the glyph's own padded square. */
-      if (hx0 > pxx - (3 * sc))
-         hx0 = pxx - (3 * sc);
-      add_hit_ix(h,
-                 ui_rect(hx0, plusy - (3 * sc), cx + cw - hx0, ph + (6 * sc)),
-                 MA_ADD_OPEN, 0);
-      /* THE BLOCK ENDS BELOW THE LAST ROW, which is not where the '+' is:
-       * with two rows the buttons extend a full rowpitch past it. Nothing
-       * below reads `y` -- this is the last thing the main screen draws -- so
-       * the running cursor is not advanced here: a number that looks
-       * load-bearing and is not is worse than no number. */
+      /* THE BLOCK ENDS BELOW THE LAST ROW. Nothing below reads `y` -- this is
+       * the last thing the main screen draws -- so the running cursor is not
+       * advanced here. */
    }
 
-   /* THE ROUTE TO A REPLACEMENT SENSOR is the main screen's '+' (ADD -> NEW
-    * DEVICE): permanent, and calm. An expiry prompt on this screen would read
+   /* THE ROUTE TO A REPLACEMENT SENSOR is the DEVICES screen, behind the big
+    * number: permanent, and calm. An expiry prompt on this screen would read
     * as an error banner and confuse more than it helps. The
     * SESSION row's GRACE/ENDED countdown is what states expiry. */
 }

@@ -92,7 +92,6 @@ void ui_render(struct ANativeWindow_Buffer *fb, const struct screen *m,
       case SCR_PENDCANCEL: render_pendcancel(fb, m, h); break;
       case SCR_PAIRCONF: render_pairconf(fb, m, h); break;
       case SCR_SYNCRESTORE: render_syncrestore(fb, m, h); break;
-      case SCR_ADDMENU: render_addmenu(fb, m, h); break;
       case SCR_INSULIN: render_insulin(fb, m, h); break;
       case SCR_DEVICES: render_devices(fb, m, h); break;
       case SCR_PERMS: render_perms(fb, m, h); break;

@@ -281,12 +281,11 @@ static long g_tz_checked; /* when tz_off_now() was last refreshed */
  * menu-navigation bug this app keeps re-growing. */
 /* WHERE THE FOUR LOGGING SCREENS WERE OPENED FROM.
  *
- * Hardcoding SCR_ADDMENU is true only while the ADD menu is their only door.
- * The main screen's PIN buttons are a second door, so a hardcoded return
- * drops the user into a menu they never opened -- the exact
- * failure the record-the-origin rule exists to prevent, and one this codebase
- * has now hit on the devices screen, the sensor screen and the pairing flow.
- * Captured at open, never inferred at close. */
+ * A hardcoded return is true only while a screen has one door, and drops the
+ * user into a screen they never opened the day a second door is added -- the
+ * exact failure the record-the-origin rule exists to prevent, and one this
+ * codebase has hit on the devices screen, the sensor screen and the pairing
+ * flow. Captured at open, never inferred at close. */
 
 static int g_gate; /* first-run permission-rationale screen */
 

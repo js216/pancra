@@ -61,8 +61,8 @@ static struct ex_draft g_ex = {
  *
  * Modelled on form_food_action, minus everything to do with creating a record:
  * there is no MA_EX_OPEN because there is no way to log exercise by typing.
- * The button on the ADD menu is the only writer; this is only ever fixing
- * what it wrote. */
+ * The main screen's EXERCISE button is the only writer; this is only ever
+ * fixing what it wrote. */
 int form_ex_action(int action, int ix)
 {
    if (action == MA_EXLOG_OPEN) {

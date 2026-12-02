@@ -6,24 +6,11 @@
 #define PANCRA_SETTINGS_H
 #include "loadresult.h" /* enum load_result: named below, before style.h */
 
-/* MAIN-SCREEN PINS: ADD-menu actions pinned onto the main screen beside the
- * big '+'. Stored by IDENTITY, not as positions in the ADD menu -- that menu's
- * order is presentation and has changed before, and a stored position would
- * silently start launching a different action the next time a button is
- * inserted. SC_NONE = an empty slot. Kept dense (empties last) so the main
- * screen can just walk it.
- *
- * NINE, AND NINE IS A LAYOUT FACT: three rows of three. The main screen packs
- * the pins two to a row up to six and three to a row above that (pin_percol in
- * uimain.c), so this number and that rule are one fact -- a tenth pin has
- * nowhere to go that is still a fingertip wide on a narrow phone. Raise them
- * together or not at all.
- *
- * A file written when this number was smaller holds fewer fields and loads with
- * the rest empty; settings.c's positional format is what makes appending
- * safe -- and settings.c's best_streak_s index moves with SC_MAX, because the
- * pins precede it. */
-#define SC_MAX 9
+/* NINE FIELDS OF THE PREFERENCES FILE ARE RESERVED, written as 0 and not
+ * read: fields 19 to 27, between the weight unit and the best in-range run.
+ * The positional format (settings.c) puts every later field after them, so
+ * they keep their places for files already on phones. */
+#define SET_RESERVED_N 9
 
 /* THE PREFERENCES, READ-ONLY.
  *
@@ -65,9 +52,8 @@ struct prefs {
     * change band off altogether -- no points, and the plot's scale and
     * height back to the plain glucose plot's. */
    int chg_marker, chg_color, chg_size;
-   int statbar_val;   /* 1 = the status bar shows the value, 0 = the icon */
-   int lockscr_val;   /* 1 = the notification is visible on the lock screen */
-   int shortcut[SC_MAX]; /* the main-screen pins, by identity (see below) */
+   int statbar_val; /* 1 = the status bar shows the value, 0 = the icon */
+   int lockscr_val; /* 1 = the notification is visible on the lock screen */
    /* THE LONGEST IN-RANGE RUN THIS APP HAS EVER SEEN, in seconds.
     *
     * NOT A PREFERENCE, and it is worth saying so in the struct that holds
@@ -111,44 +97,9 @@ void settings_get(struct prefs *out);
  * replaced, and if the replace fails the stored value goes back -- so a
  * caller
  * that ignores this answer will draw a screen showing a choice that was not
- * kept. SETTINGS_FULL is the pin list's own refusal (the user picked those;
- * an extra one is declined rather than evicting one of them). */
+ * kept. */
 #define SETTINGS_OK      0
 #define SETTINGS_UNSAVED (-1)
-#define SETTINGS_FULL    (-2)
-
-/* WHAT A PINNED SHORTCUT IS, ON DISK.
- *
- * These numbers are a FILE FORMAT. They are written into settings.csv and read
- * back on every launch, so they may never be reused for anything else and may
- * never be renumbered -- a phone that upgrades has to keep the pins its owner
- * chose.
- *
- * They live HERE, in the domain, and not in ui.h, because what a person pinned
- * is a fact about their preferences and not about the renderer. The file used
- * to store MA_* codes straight out of ui.h: "log a slow dose" was 23 on disk
- * because 23 was where that button's touch code happened to fall in a
- * hand-allocated integer namespace shared with every other control in the app.
- * Renumbering a renderer constant would then silently repoint somebody's pin
- * -- and the whole reason the codes were renumbered at all was that they kept
- * colliding.
- *
- * the renderer maps these to whatever touch code it currently uses; see
- * ui_shortcut_id() and ui_shortcut_slot_by_id(). */
-enum shortcut_id {
-   SC_NONE     = 0,
-   SC_INS_FAST = 1,
-   SC_INS_SLOW = 2,
-   SC_INSLOG   = 3,
-   SC_WEIGHT   = 4,
-   SC_WTLOG    = 5,
-   SC_FOOD     = 6,
-   SC_EXERCISE = 7,
-   SC_FOODLOG  = 8,
-   SC_EXLOG    = 9,
-   SC_STEPSLOG = 10,
-   SC_ID_LAST  = SC_STEPSLOG /* the largest id this build defines */
-};
 
 /* Point this module at the data directory; the five filenames live here. */
 /* 1 when every path this module persists to fitted; 0 when one did
@@ -225,16 +176,6 @@ int settings_set_ins_style(int type, int marker, int color, int size);
  * it is. */
 int settings_set_chg_style(int marker, int color, int size);
 
-/* The pinned shortcuts, as the operations the UI performs. The list is DENSE
- * -- the button row stops at the first empty slot -- so removal closes the
- * gap. Add returns SETTINGS_FULL when the list is full: the extra tap is
- * REFUSED rather than evicting a pin the user chose. Removing something that
- * is not pinned is SETTINGS_OK -- there was nothing to store and nothing to
- * lose. */
-int settings_pin_add(int id);
-int settings_pin_remove(int id);
-int settings_pinned(int id);
-
 /* "sound vib orient units disc plot_max screen_on\n" -- fields are read
  * positionally and the parse stops at the first missing one, so appending a
  * field keeps older config files loadable (the new field keeps its default). */
@@ -260,10 +201,6 @@ enum load_result settings_load(void);
 #include "style.h"
 
 /* 1 iff s is a well-formed dotted quad (four octets, each 0..255). Pure. */
-
-/* A pin id read from a file written by an older build, mapped to this
- * build's own. SC_NONE for one this build no longer offers. */
-int shortcut_migrate(int stored);
 
 #ifdef APP_FAULTS
 /* ---- THE SAVE'S OWN WINDOW, OPENED ON DEMAND ----------------

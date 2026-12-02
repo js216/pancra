@@ -144,8 +144,8 @@ void fmt_rescale_pct(int pm, char *out, int n);
 int draw_title_fit(uint32_t *px, const struct ANativeWindow_Buffer *fb, int x,
                    int y, int tsc, const char *s, uint32_t col, int maxw);
 
-/* The EXERCISE control, drawn identically in the ADD menu and on the main
- * screen: level, colour and the settling countdown. See uidraw.c. */
+/* The EXERCISE control on the main screen: level, colour and the settling
+ * countdown. See uidraw.c. */
 /* `rest_col` is what the button is drawn in at level 0 -- pass whatever the
  * neighbouring buttons use, so an inactive EXERCISE is indistinguishable from
  * any other control. Only levels 1..3 take the blue. */
@@ -165,9 +165,9 @@ int ui_exercise_button(struct ANativeWindow_Buffer *fb, struct hits *h, int x,
  * here. See uifood.c. */
 void ui_food_today(const struct screen *m, long *tot);
 
-/* A FOOD LOG button, drawn identically in the ADD menu and on the main
- * screen: an ordinary button, and while a calorie goal is set, a miniature
- * of the FOOD LOG's calorie bar along its bottom edge. See uifood.c. */
+/* The main screen's FOOD LOG button: an ordinary button, and while a calorie
+ * goal is set, a miniature of the FOOD LOG's calorie bar along its bottom
+ * edge. See uifood.c. */
 int ui_foodlog_button(struct ANativeWindow_Buffer *fb, struct hits *h, int x,
                       int y, int w, int sc, const struct screen *m,
                       const char *name, uint32_t col);
@@ -302,42 +302,32 @@ int value_row_wide(struct ANativeWindow_Buffer *fb, struct hits *h, int y,
                    int sc, const char *name, const char *val, uint32_t vcol,
                    int code, int ix);
 
-/* ---- A CALENDAR SPAN AND ITS BUTTON ROW, the FOOD and EXERCISE LOGS' ----
- *
- * A whole calendar month, or the whole year a month is in, from its first
- * day at the left edge; months are counted as year * 12 + month - 1. */
-struct span_nav {
-   int mon;   /* the month shown */
-   int year;  /* 1 = the whole year `mon` is in */
-   int cur;   /* the current month, the furthest forward a step goes */
-   int first; /* the oldest data's month, the furthest back */
-   int last;  /* the newest data's month up to now: where >| goes */
-};
+/* ---- A CALENDAR SPAN AND ITS BUTTON ROW (struct span_nav, uimodel.h) ---- */
 
 extern const char *const ui_mon_abbr[12]; /* "JAN" .. "DEC" */
 
 /* The month a civil day count is in. */
 int ui_month_of_day(long day);
 
-/* Resolve a stored month (-1 = the current one) against the current month
- * and the data's ends (-1 = no data), clamped so nothing lies ahead of
- * `cur`. */
-void span_nav_of(struct span_nav *n, int stored, int year, int cur, int first,
+/* Resolve a stored month (-1 = the current one) and an enum span_kind
+ * against the current month and the data's ends (-1 = no data), clamped so
+ * the window still holds some data. */
+void span_nav_of(struct span_nav *n, int stored, int span, int cur, int first,
                  int last);
 
 /* The span's first day as a civil day count into *day0, and its length in
  * days. */
 long span_nav_days(const struct span_nav *n, long *day0);
 
-/* "DEC 2026", or "2026" for a year. */
+/* "DEC 2026", "OCT-DEC 2026" for three months, or "2026" for a year. */
 void span_nav_name(const struct span_nav *n, char *out, int cap);
 
-/* |< -M MONTH YEAR +M >| (-Y and +Y on a year), y to y + bh. Each target
- * carries its destination: `code_mon` with the month to show, `code_span`
- * with 0 for MONTH and 1 for YEAR. A button with nowhere to go is dim and
- * takes no tap. */
+/* |< -M MONTH YEAR +M >| (-Y and +Y on a year), y to y + bh, with a 3M
+ * button between MONTH and YEAR when `with_3m`. Each target carries its
+ * destination: `code_mon` with the month to show, `code_span` with an enum
+ * span_kind. A button with nowhere to go is dim and takes no tap. */
 void span_nav_row(struct ANativeWindow_Buffer *fb, struct hits *h,
                   const struct span_nav *n, int x, int rx, int y, int bh,
-                  int sc, int code_mon, int code_span);
+                  int sc, int code_mon, int code_span, int with_3m);
 
 #endif

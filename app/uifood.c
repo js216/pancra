@@ -13,12 +13,11 @@
  * (the vocabulary does not have this food yet) behind the one that cannot.
  *
  * WHERE IT GOES BACK TO IS RECORDED, NEVER INFERRED. This screen is reached
- * from the ADD menu and from the entry form's TYPE row, and it will be reached
- * from elsewhere later; deciding the exit target here by looking at the app's
- * state is the mistake that has recurred about six times in this codebase.
- * The
- * origin is written down on the way in -- see nav.h -- and read on the way
- * out. */
+ * from the main screen's FOOD button and from the entry form's TYPE row, and it
+ * will be reached from elsewhere later; deciding the exit target here by
+ * looking at the app's state is the mistake that has recurred about six times
+ * in this codebase. The origin is written down on the way in -- see nav.h --
+ * and read on the way out. */
 #include "civil.h" /* civil_days, civil_ymd: the chart's months and weeks */
 #include "colors.h"
 #include "font.h" /* str_len: the page counter is centred on its width */
@@ -579,7 +578,7 @@ static void food_chart_row(uint32_t *px, const struct ANativeWindow_Buffer *fb,
       }
       return;
    }
-   char span[12];
+   char span[16];
    span_nav_name(&c->nav, span, (int)sizeof span);
    draw_str(px, fb, x, y, sc, span, UI_TEXT);
    static const char *const leg[4] = {"CARB", "PROT", "FAT", "KCAL"};
@@ -664,7 +663,7 @@ void render_foodlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
    food_chart_of(m, &fc);
    const int bh = 20 * sc;
    span_nav_row(fb, h, &fc.nav, x, rx, y, bh, sc, MA_FOODCHART_MON,
-                MA_FOODCHART_SPAN);
+                MA_FOODCHART_SPAN, 0);
    y += bh + (6 * sc);
    food_chart_row(px, fb, &fc, x, rx, y, sc, m->log_scrub);
    y += 7 * sc + (5 * sc);

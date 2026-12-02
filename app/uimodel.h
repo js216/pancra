@@ -45,7 +45,7 @@
 #include "keypad.h"   /* enum keypad_mode: what the keypad collects */
 #include "menuview.h" /* NPERMS: this struct carries one flag per permission */
 #include "sensors.h"  /* sensor types/kinds the model and renderer share */
-#include "settings.h" /* SC_MAX: the main-screen PIN slots */
+#include "settings.h" /* struct prefs: what ui_prefs is copied from */
 #include "steps.h"    /* struct step_rec: the frame carries the steps tail */
 #include "uifmt.h"    /* UI_MAX_SLOTS and the presentation constants */
 #include "weight.h"   /* struct wt_rec: the WEIGHT LOG table rows */
@@ -81,7 +81,6 @@ enum ui_screen {
    SCR_PENDCANCEL,
    /* confirm pulling the server's record back down onto this phone */
    SCR_SYNCRESTORE,
-   SCR_ADDMENU,  /* main-screen '+': ADD ... (NEW DEVICE / INSULIN) */
    SCR_INSULIN,  /* LOG INSULIN entry form */
    SCR_DEVICES,  /* the device registry: active, old, and ADD NEW DEVICE */
    SCR_PERMS,    /* permissions + background controls, moved off SETTINGS */
@@ -103,7 +102,7 @@ enum ui_screen {
    SCR_EXLOG,    /* the exercise entries, paginated, newest first */
    SCR_EXEDIT,   /* EDIT EXERCISE: level, time, date, year */
    SCR_EXDEL,    /* confirm deleting an exercise entry */
-   SCR_GLUHIST,  /* GLUCOSE HISTORY: one day, week, month or year at a time */
+   SCR_GLUHIST,  /* GLUCOSE HISTORY: one month or year at a time */
    SCR_N
 };
 
@@ -303,14 +302,25 @@ struct ui_plotview {
    long end;
 };
 
-/* GLUCOSE HISTORY's spans, in the order the SPAN row shows them. */
-enum ui_hspan {
-   HSPAN_DAY,
-   HSPAN_WEEK,
-   HSPAN_MONTH,
-   HSPAN_QUARTER, /* three calendar months */
-   HSPAN_YEAR,
-   HSPAN_N
+/* A CALENDAR SPAN: a whole calendar month, or the whole year a month is in,
+ * from its first day at the left edge, with months counted as year * 12 +
+ * month - 1. The FOOD, EXERCISE and GLUCOSE logs show one, and span_nav_row
+ * (uidraw.h) is its button row. */
+enum span_kind {
+   SPAN_MONTH = 0, /* the month shown */
+   SPAN_YEAR  = 1, /* the whole year it is in */
+   SPAN_3M    = 2, /* it and the two months before it */
+};
+
+struct span_nav {
+   int mon;     /* the month shown */
+   int year;    /* 1 = the whole year `mon` is in */
+   int quarter; /* 1 = `mon` and the two months before it */
+   int cur;     /* the current month: where a fresh window opens */
+   int first;   /* the oldest data's month, the furthest back */
+   /* The newest data's month up to now: where >| goes, and the furthest a
+    * step forward may take the window and still leave data on it. */
+   int last;
 };
 
 /* THE AMBULATORY GLUCOSE PROFILE's resolution: half-hour bins of local time
@@ -336,10 +346,9 @@ struct ui_glusum {
    } agp[UI_AGP_BINS];
 };
 
-/* GLUCOSE HISTORY: which span, and where it starts. */
+/* GLUCOSE HISTORY: the month or year shown. */
 struct ui_gluhist {
-   int span;      /* enum ui_hspan */
-   long y, mo, d; /* the chosen date: the window's first local day */
+   struct span_nav nav;
    /* The window's summary (borrowed), or NULL when there is none. */
    const struct ui_glusum *sum;
 };
@@ -359,9 +368,6 @@ struct ui_prefs {
    /* The change points' marker on the main plot (settings.h's chg_*):
     * MARK_HIDE is the change band switched off. */
    int chg_marker, chg_color, chg_size;
-   /* The MA_* codes promoted to the main screen's '+' row, dense, 0 = empty.
-    * Mirrors g_shortcut (settings.h). */
-   int shortcut[SC_MAX];
 };
 
 /* THE TWO SHARED EDITORS: the numeric keypad and the text field. Neither owns

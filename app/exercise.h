@@ -4,7 +4,7 @@
 
 /* WHAT IS RECORDED IS THAT AN INTENSITY WAS SETTLED ON, AND WHEN.
  *
- * The exercise control is not a form. It is one button on the ADD menu that
+ * The exercise control is not a form. It is one button on the main screen that
  * cycles 0 - 1 - 2 - 3 and back, and 0 means "no exercise" and is never
  * written. So the record is a timestamp and a number from 1 to 3, which is the
  * same shape as the weight log with a much narrower value.

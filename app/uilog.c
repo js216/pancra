@@ -44,7 +44,7 @@ void render_insulin(struct ANativeWindow_Buffer *fb, const struct screen *m,
               MA_INS_DISCARD, 0);
    y += 2 * lh;
 
-   /* TYPE is editable in-form (the ADD menu's FAST/SLOW buttons only
+   /* TYPE is editable in-form (the main screen's FAST/SLOW buttons only
     * pre-populate it); FAST shows in the log table's blue, at the same
     * large value size as the other editable fields. */
    y = value_row(fb, h, y, sc, "TYPE", m->ins.ins_type == 1 ? "FAST" : "SLOW",
@@ -1819,6 +1819,27 @@ int ex_step_avg(const struct log_pt *p, int n, long *avg)
    if (!days)
       return 0;
    *avg = (sum + (days / 2)) / days;
+   return 1;
+}
+
+int ex_min_avg(const struct log_pt *p, int n, long *avg)
+{
+   /* FROM THE FIRST DAY WITH ANYTHING ON IT, so the days in the span before
+    * any record was kept are not averaged in as rest days; every day after it
+    * is, since a rest day is a real zero. TODAY IS LEFT OUT while any whole
+    * day is in, as ex_step_avg leaves it. */
+   const int half = n / 2;
+   int k0         = 0;
+   while (k0 < half && p[k0].v <= 0 && p[half + k0].v <= 0)
+      k0++;
+   if (k0 >= half)
+      return 0;
+   const int k1 = (half - 1 > k0) ? half - 1 : half; /* one past the last */
+   long sum     = 0;
+   for (int k = k0; k < k1; k++)
+      sum += p[k].v;
+   const long days = k1 - k0;
+   *avg            = (sum + (days / 2)) / days;
    return 1;
 }
 

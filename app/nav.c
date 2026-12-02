@@ -121,7 +121,7 @@ void nav_set_path(const enum ui_screen *p, int n)
  *
  * The depth does. Take a mark when the flow starts, return to it when it
  * ends, and the landing place is right for every route, including ones that
- * skip a step (the ADD menu enters the type flow without the type picker). */
+ * skip a step. */
 int nav_mark(void)
 {
    return g_nav_n;

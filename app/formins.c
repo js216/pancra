@@ -67,7 +67,7 @@ static void ins_draft_done(struct ins_draft *d)
 int form_ins_action(int action, int ix)
 {
    if (action == MA_INS_FAST || action == MA_INS_SLOW) {
-      /* The ADD menu picks the type up front (FAST / SLOW buttons).
+      /* The main screen's FAST and SLOW buttons pick the type up front.
        * Pre-populate: now (whole minute) and the type's last entered amount
        * (1 U when none is known). */
       /* The form's own rules live in insulin.c, where a test can reach them:
@@ -79,8 +79,6 @@ int form_ins_action(int action, int ix)
       else if (action == MA_INS_SLOW)
          itype = INS_SLOW;
       ins_draft_new(&g_ins, itype);
-      /* The screen the tap came from: the ADD menu, or the main screen when
-       * this action is one of its shortcut buttons. */
       nav_go(SCR_INSULIN);
    } else if (action == MA_INS_TYPE) {
       ins_form_toggle_type(&g_ins.f);

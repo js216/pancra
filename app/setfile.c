@@ -17,27 +17,26 @@
 #include "weight.h" /* WT_LB: the weight unit's default */
 
 struct prefs g_p = {
-    .alarm_low   = 70,
-    .alarm_high  = 300,
-    .nudge_low   = 85,
-    .nudge_high  = 250,
-    .sound_on    = 1,
-    .vib_on      = 1,
-    .nudge_sound = 1,
-    .nudge_vib   = 1,
-    .screen_on   = 1, /* hold the screen on, as the app always has */
-    .wunits      = WT_LB,
-    .plot_max    = PLOT_GLU_MAX,
-    .ins_marker  = {1, 1},
-    .ins_color   = {6, 1},
-    .ins_size    = {2, 2},
-    .chg_marker  = 1, /* MARK_CROSS */
-    .chg_color   = 6, /* WHITE */
-    .chg_size    = 1,
-    .statbar_val = 1, /* the VALUE, not the app icon */
-    .lockscr_val = 1, /* visible on the lock screen */
-    .shortcut    = {SC_INS_SLOW, SC_WEIGHT, SC_NONE, SC_NONE, SC_NONE, SC_NONE},
-    .code_str    = "9973", /* Stelo applicator default */
+    .alarm_low     = 70,
+    .alarm_high    = 300,
+    .nudge_low     = 85,
+    .nudge_high    = 250,
+    .sound_on      = 1,
+    .vib_on        = 1,
+    .nudge_sound   = 1,
+    .nudge_vib     = 1,
+    .screen_on     = 1, /* hold the screen on, as the app always has */
+    .wunits        = WT_LB,
+    .plot_max      = PLOT_GLU_MAX,
+    .ins_marker    = {1, 1},
+    .ins_color     = {6, 1},
+    .ins_size      = {2, 2},
+    .chg_marker    = 1, /* MARK_CROSS */
+    .chg_color     = 6, /* WHITE */
+    .chg_size      = 1,
+    .statbar_val   = 1, /* the VALUE, not the app icon */
+    .lockscr_val   = 1, /* visible on the lock screen */
+    .code_str      = "9973", /* Stelo applicator default */
     .remote_server = "pancra.org",
     .remote_port   = 443,
 };

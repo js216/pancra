@@ -32,8 +32,7 @@ static int g_wt_tab;     /* which span of the weight plot */
  * that one-number entry.
  *
  * The screen to return to is RECORDED WHEN THE FLOW OPENS, never worked out on
- * the way back: the doors into this action are the ADD menu and the pinned
- * main-screen button, and a fixed exit sends half of them somewhere the user
+ * the way back: a fixed exit sends any door added later somewhere the user
  * never was.
  *
  * `g_wt_quick` separates the two keypads that edit the same number. Logging is
@@ -102,8 +101,8 @@ int form_wt_action(int action, int ix)
        * full retype. */
       wt_draft_new(&g_wt, &sp);
       /* THE KEYPAD IS THE WHOLE SCREEN FOR THIS ENTRY. Logging a weight is one
-       * number, and every door into this action -- the ADD menu button, the
-       * pinned main-screen button -- already says which number. Both ways off
+       * number, and the main-screen WEIGHT button already says which number.
+       * Both ways off
        * the keypad go straight back to the door: OK writes the weigh-in (see
        * form_wt_take_tenths) and X abandons it, and neither needs a screen in
        * between to confirm what the digits already said. */

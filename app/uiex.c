@@ -97,8 +97,8 @@ void render_exedit(struct ANativeWindow_Buffer *fb, const struct screen *m,
    char lv[24];
    (void)snprintf(lv, sizeof lv, "%s %d", ex_level_word(m->food.ex_form_level),
                   m->food.ex_form_level);
-   /* IN ITS LEVEL'S COLOUR, so the field says the same thing the button on the
-    * ADD menu says about the same number. */
+   /* IN ITS LEVEL'S COLOUR, so the field says the same thing the main
+    * screen's EXERCISE button says about the same number. */
    y = value_row(fb, h, y, sc, "LEVEL", lv,
                  ui_ex_color(m->food.ex_form_level, UI_TEXT), MA_EX_EDIT, 0);
    y += lh;
@@ -241,8 +241,9 @@ void render_exlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
     * find is a direction rather than an answer, and the words promise the tap
     * turns counting on, so anything less makes the line a liar.
     *
-    * THE LINE IS THE SPAN'S DAILY AVERAGE (ex_step_avg): the plot below is a
-    * month or a year of days, and one day's total says nothing about them. */
+    * THE LINE IS THE SPAN'S DAILY AVERAGES of both series (ex_min_avg,
+    * ex_step_avg), each in its trace's colour: the plot below is a month or a
+    * year of days, and one day's total says nothing about them. */
    /* THE SPAN AND ITS TWO SERIES -- see ex_points, which is the only
     * definition of them and is shared with the scrub picker so the two
     * cannot resolve against different points. */
@@ -257,13 +258,24 @@ void render_exlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
       add_hit_ix(h, ui_rect(0, y - (3 * sc), fb->width, lh + (3 * sc)),
                  MA_STEPS_TOGGLE, 0);
    } else {
-      long avg = 0;
-      char line[32];
-      if (ex_step_avg(pts, npt, &avg))
-         (void)snprintf(line, sizeof line, "AVG %ld STEPS/DAY", avg);
+      const int cw = 6 * sc;
+      long avg     = 0;
+      char mins[16];
+      char steps[20];
+      if (ex_min_avg(pts, npt, &avg))
+         (void)snprintf(mins, sizeof mins, "%ld MIN", avg);
       else
-         (void)snprintf(line, sizeof line, "AVG -- STEPS/DAY");
-      draw_str(px, fb, x, y, sc, line, UI_MUTED);
+         (void)snprintf(mins, sizeof mins, "-- MIN");
+      if (ex_step_avg(pts, npt, &avg))
+         (void)snprintf(steps, sizeof steps, "%ld STEPS", avg);
+      else
+         (void)snprintf(steps, sizeof steps, "-- STEPS");
+      int lx = x;
+      draw_str(px, fb, lx, y, sc, "AVG/DAY", UI_MUTED);
+      lx += 8 * cw;
+      draw_str(px, fb, lx, y, sc, mins, UI_EX_MOD);
+      lx += (str_len(mins) + 2) * cw;
+      draw_str(px, fb, lx, y, sc, steps, UI_MUTED);
    }
    y += 2 * lh;
 
@@ -278,7 +290,8 @@ void render_exlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
     * where the line after the steps line would be, as the FOOD LOG's do. */
    y -= lh / 2;
    const int bh = 20 * sc;
-   span_nav_row(fb, h, &nav, x, rx, y, bh, sc, MA_EXCHART_MON, MA_EXCHART_SPAN);
+   span_nav_row(fb, h, &nav, x, rx, y, bh, sc, MA_EXCHART_MON, MA_EXCHART_SPAN,
+                0);
    y += bh + (6 * sc);
    const int row_y    = y;
    const int plot_top = y + (12 * sc);
@@ -442,7 +455,7 @@ void render_exlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
       log_scrub_row(px, fb, x, row_y, fb->width - (2 * x), sc, 2 * sc, lhs, val,
                     rhs);
    } else {
-      char span[12];
+      char span[16];
       span_nav_name(&nav, span, (int)sizeof span);
       draw_str(px, fb, x, row_y, sc, span, UI_TEXT);
       const int cw = 6 * sc;

@@ -53,8 +53,6 @@ extern const char *const ui_orient_lbl[];
 extern const char *const ui_disc_lbl[];
 extern const char *const ui_newdata_lbl[]; /* one per ND_*, ND_MODE_N long */
 extern const char *const ui_perm_lbl[];
-void render_addmenu(struct ANativeWindow_Buffer *fb, const struct screen *m,
-                    struct hits *h);
 void render_alarm(struct ANativeWindow_Buffer *fb, const struct screen *m,
                   struct hits *h);
 void render_cal(struct ANativeWindow_Buffer *fb, const struct screen *m,
@@ -171,7 +169,7 @@ int ins_points(const struct screen *m, struct log_pt *out, int cap, long *from);
  * it count the same rows. */
 long ex_civil_day(const struct screen *m, long t);
 
-struct span_nav; /* uidraw.h */
+struct span_nav; /* uimodel.h */
 /* THE EXERCISE LOG'S SPAN: the month or year its plot shows, and the ends
  * of the exercise and step logs the span's buttons stop at. */
 void ex_span_of(const struct screen *m, struct span_nav *nav);
@@ -197,6 +195,9 @@ int food_chart_pick(const struct screen *m, int plot_x, int plot_w, int sc,
 /* The average daily step count over ex_points' output: 1 and *avg set, or
  * 0 when no day in the span counted steps. */
 int ex_step_avg(const struct log_pt *p, int n, long *avg);
+/* The same for exercise minutes: 1 and *avg set, or 0 when the span has no
+ * day with either series on it. */
+int ex_min_avg(const struct log_pt *p, int n, long *avg);
 
 void render_olddev(struct ANativeWindow_Buffer *fb, const struct screen *m,
                    struct hits *h);

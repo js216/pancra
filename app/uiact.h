@@ -63,10 +63,7 @@ enum {
  * back, where a separate index field needs none.
  * Where a comment says "ix = ...", that is the second field, not an offset.
  *
- * NOT PERSISTED. Pinned shortcuts are stored as SC_* ids (settings.h) exactly
- * so this list stays free to change; the one place an old MA_* value survives
- * is shortcut_migrate's table of literals, which reads files written before
- * that split. */
+ * NOT PERSISTED, so this list is free to change. */
 enum ui_menu {
    /* NOT AN ACTION. Zero is what an empty shortcut slot and an unset code
     * both read as, so it must not name a control: with MA_ORIENT sitting at 0
@@ -81,10 +78,10 @@ enum ui_menu {
    MA_SCREEN,
    MA_NEWDATA,      /* cycle the new-datapoint alert: OFF/BEEP/CHIRP/MORSE */
    MA_METERSCAN,    /* start scanning from the OneTouch instructions screen */
-   MA_INS_FAST,     /* ADD menu: LOG FAST INSULIN (type preset) */
-   MA_INS_SLOW,     /* ADD menu: LOG SLOW INSULIN (type preset) */
-   MA_INSLOG_OPEN,  /* ADD menu: open the INSULIN LOG table */
-   MA_INSLOG_BACK,  /* insulin log: back to the ADD menu */
+   MA_INS_FAST,     /* main screen: LOG FAST INSULIN (type preset) */
+   MA_INS_SLOW,     /* main screen: LOG SLOW INSULIN (type preset) */
+   MA_INSLOG_OPEN,  /* main screen: open the INSULIN LOG table */
+   MA_INSLOG_BACK,  /* insulin log: back to the main screen */
    MA_INSLOG_PAGE,  /* insulin log: go to page ix (see pager_row) */
    MA_INSMARK_OPEN, /* ix = INS_SLOW / INS_FAST: pick that type's marker, or
                      * MARKPICK_CHG: the change points' */
@@ -121,9 +118,9 @@ enum ui_menu {
    MA_NUDGE_SOUND, /* nudge section: toggle its sound */
    MA_NUDGE_VIB,   /* nudge section: toggle its vibration */
    /* WEIGHT log, in the same free band below MA_CHAR. */
-   MA_WT_OPEN,    /* ADD menu: open the LOG WEIGHT form */
-   MA_WTLOG_OPEN, /* ADD menu: open the weight table */
-   MA_WTLOG_BACK, /* weight table: back to the ADD menu */
+   MA_WT_OPEN,    /* main screen: open the LOG WEIGHT form */
+   MA_WTLOG_OPEN, /* main screen: open the weight table */
+   MA_WTLOG_BACK, /* weight table: back to the main screen */
    MA_WTLOG_PAGE,
    MA_WT_CONFIRM, /* LOG WEIGHT: append the entry */
    MA_WT_DISCARD, /* LOG WEIGHT: leave without logging */
@@ -147,7 +144,7 @@ enum ui_menu {
     * separate decisions -- WHICH food, then HOW MUCH of it -- and the picker
     * is reached from more than one place, so where it goes BACK to is
     * recorded on the way in rather than inferred here. */
-   MA_FOOD_OPEN,      /* ADD menu: start logging food (opens the PICKER) */
+   MA_FOOD_OPEN,      /* main screen: start logging food (opens the PICKER) */
    MA_FOODTYPE_PICK,  /* picker: ix = the vocabulary index chosen */
    MA_FOODTYPE_BACK,  /* picker: leave without choosing */
    MA_FOODPAGE,       /* food picker: go to page ix */
@@ -159,14 +156,14 @@ enum ui_menu {
    /* LOG FOOD fields, mirroring MA_WT_EDIT; ix picks one: 0 type, 1 grams,
     * 2 time, 3 date, 4 year. */
    MA_FOOD_EDIT,
-   MA_FOODLOG_OPEN, /* ADD menu: open the food table */
+   MA_FOODLOG_OPEN, /* main screen: open the food table */
    MA_FOODLOG_BACK,
    MA_FOODLOG_PAGE,
    MA_FOODLOG_EDIT, /* a row: open that entry in the form; ix = tail index */
    MA_FOOD_DELETE,  /* EDIT FOOD: delete this entry (red) */
    MA_FOODDEL_YES,
    MA_FOODDEL_NO,
-   /* EXERCISE: one button on the ADD menu that cycles 0-1-2-3 and opens
+   /* EXERCISE: one button on the main screen that cycles 0-1-2-3 and opens
     * nothing. It has no screen of its own, which is why it has exactly one
     * code here. */
    MA_EXERCISE,
@@ -174,7 +171,7 @@ enum ui_menu {
     * table the insulin, weight and food logs have. The button that records
     * needs one code; correcting what it recorded needs the same eleven every
     * other log has. */
-   MA_EXLOG_OPEN, /* ADD menu: open the exercise table */
+   MA_EXLOG_OPEN, /* main screen: open the exercise table */
    MA_EXLOG_BACK,
    MA_EXLOG_PAGE,
    MA_STEPS_TOGGLE, /* turn step counting on or off */
@@ -189,12 +186,12 @@ enum ui_menu {
    MA_EXDEL_YES,
    MA_EXDEL_NO,
    /* GLUCOSE HISTORY (gluhist.h): opened from the main screen's last span
-    * tab. SPAN's ix is an enum ui_hspan, STEP's an enum gluhist_step. */
+    * tab. MON's ix is the month to show (year * 12 + month - 1), SPAN's an
+    * enum span_kind. */
    MA_GLUHIST_OPEN,
    MA_GLUHIST_BACK,
+   MA_GLUHIST_MON,
    MA_GLUHIST_SPAN,
-   MA_GLUHIST_STEP,
-   MA_GLUHIST_DATE, /* ix: which part of the date (enum gluhist_part) */
    /* THE MODEL'S OWN SCREEN. Two ways in, deliberately: the stats table on the
     * main screen is where a number about the near future belongs, and
     * SETTINGS is where somebody goes looking for it by name. */
@@ -239,7 +236,6 @@ enum ui_menu {
    MA_EXPORT,         /* settings: EXPORT DATA via the system share sheet */
    MA_PAIR_YES,       /* pairing confirmation: commit to the picked device */
    MA_PAIR_NO,        /* pairing confirmation: back to the device list */
-   MA_ADD_OPEN,       /* main-screen '+': open the ADD menu */
    MA_INS_TYPE,       /* LOG INSULIN: toggle SLOW / FAST */
    /* (LOG INSULIN takes its number through the keypad, so it has no +/-
     * steppers and no codes for them.
@@ -263,14 +259,10 @@ enum ui_menu {
    MA_OLDDEV_BACK,  /* OLD DEVICES list: back to DEVICES */
    MA_OLDPAGE,      /* OLD DEVICES: go to page ix */
    MA_DEVPAGE,      /* DEVICES: go to page ix of the live list */
-   /* The PIN checkbox on the ADD menu; ix is a slot in the ui_shortcut_*
-    * table. Nothing bounds that table -- a reserved code range would cap it
-    * at 11 entries. */
-   MA_SCTOGGLE,
-   MA_RECONNECT, /* old device: revive it (direct if not yet expired,
-                  * else via a confirmation screen) */
-   MA_RECON_YES, /* reconnect-expired confirmation: do it */
-   MA_RECON_NO,  /* reconnect-expired confirmation: cancel */
+   MA_RECONNECT,    /* old device: revive it (direct if not yet expired,
+                     * else via a confirmation screen) */
+   MA_RECON_YES,    /* reconnect-expired confirmation: do it */
+   MA_RECON_NO,     /* reconnect-expired confirmation: cancel */
    MA_CLOSE,
    MA_DIGIT, /* ix = the digit */
    MA_OK,    /* keypad / label confirm */

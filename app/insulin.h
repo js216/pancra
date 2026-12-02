@@ -135,7 +135,7 @@ struct ins_form {
 
 /* Open a fresh form. `type` < 0 keeps the form's current type (what the
  * legacy "LOG INSULIN" entry point does); otherwise it is preset, which is
- * what the ADD menu's FAST and SLOW buttons do. `now` is the clock. */
+ * what the main screen's FAST and SLOW buttons do. `now` is the clock. */
 void ins_form_open(struct ins_form *f, int type, long now);
 
 /* Toggle SLOW <-> FAST. Re-populates the amount from the new type's history,

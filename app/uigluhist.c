@@ -1,25 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0
-// uigluhist.c --- GLUCOSE HISTORY: one day, week, month or year
+// uigluhist.c --- GLUCOSE HISTORY: one month, three months or a year
 // Copyright 2026 Jakob Kastelic
 
-/* FROM THE TOP: the window's first day as the title, YYYY-MM-DD, its year
- * and its MM-DD each a tap away from a keypad, and the X that closes the
- * screen; two rows of four buttons that step the date a day or a week, then a
- * month or a year, either way; the span row, laid out as the main screen's tab
- * row; the glucose plot of the window, drawn and scrubbed as the main screen's;
- * then how the window's CGM readings split below, inside and above 70-180; and
- * in what height is left, the window's ambulatory glucose profile -- every
- * reading folded onto one 24-hour day, as the 5th, 25th, 50th, 75th and 95th
- * percentile of each half hour.
- *
- * THE WIDTH BUDGET. Four equal step buttons, the two 12 sc buttons that go
- * to the first reading and to today, and five 2 sc gaps across the 190 sc
- * between the margins of the narrowest screen ui_fit_scale allows (33
- * characters) give each step button 39 sc, and the widest label, "-MONTH" or
- * "+MONTH", takes 35 sc of ink. */
+/* FROM THE TOP: the span shown as the title -- "DEC 2026", "OCT-DEC 2026"
+ * or "2026" -- and
+ * the X that closes the screen; the FOOD and EXERCISE LOGS' span buttons,
+ * |< -M MONTH YEAR +M >|; the row the scrub readout takes; the glucose plot
+ * of the window, drawn and scrubbed as the main screen's; then how the
+ * window's CGM readings split below, inside and above 70-180; and in what
+ * height is left, the window's ambulatory glucose profile -- every reading
+ * folded onto one 24-hour day, as the 5th, 25th, 50th, 75th and 95th
+ * percentile of each half hour. */
 #include "colors.h"
 #include "font.h"
-#include "gluhist.h" /* GH_*: the step buttons' order */
 #include "plot.h"
 #include "uiact.h"
 #include "uidraw.h"
@@ -30,22 +23,6 @@
 #include "ndk.h"
 #include <stdint.h>
 #include <stdio.h>
-
-static const char *const g_span_lbl[HSPAN_N] = {"DAY", "WEEK", "MONTH", "3 MON",
-                                                "YEAR"};
-
-/* One framed button, its label centred on its ink. */
-static void gh_button(struct ANativeWindow_Buffer *fb, struct hits *h, int x,
-                      int y, int w, int bh, int sc, const char *label,
-                      uint32_t col, int code, int ix)
-{
-   uint32_t *px = fb->bits;
-   const int lw = ((str_len(label) * 6) - 1) * sc;
-   draw_frame(px, fb, x, y, w, bh, UI_MUTED);
-   draw_str(px, fb, x + ((w - lw) / 2), y + ((bh - (7 * sc)) / 2), sc, label,
-            col);
-   add_hit_ix(h, ui_rect(x, y, w, bh), code, ix);
-}
 
 /* WHOLE PERCENTAGES THAT ADD UP TO 100: each share rounded down, and the
  * points left over handed to the largest remainders. Rounding each one alone
@@ -177,16 +154,6 @@ static int range_rows(struct ANativeWindow_Buffer *fb, const struct screen *m,
    const int gr = x + w - inset - whi;
    draw_str(px, fb, gl + ((gr - gl - wtir) / 2), y, sc, tir, col[1]);
    return y + (7 * sc);
-}
-
-/* `v` held to lo..hi, so a value always fits the field printed for it. */
-static long clamp_l(long v, long lo, long hi)
-{
-   if (v < lo)
-      return lo;
-   if (v > hi)
-      return hi;
-   return v;
 }
 
 /* One percentile at a fractional bin position, in 1/256 of a bin: the two
@@ -343,129 +310,34 @@ void render_gluhist(struct ANativeWindow_Buffer *fb, const struct screen *m,
    const int lh  = 16 * sc;
    const int x   = 4 * sc;
    const int rx  = fb->width - (4 * sc);
-   const int bh  = 25 * sc;
-   const int gap = 2 * sc;
+   const int bh  = 20 * sc;
    int y         = (fb->height / 20) + (8 * sc);
 
    draw_str(px, fb, rx - (6 * tsc), y, tsc, "X", UI_TEXT);
-
-   /* THE TITLE IS THE DATE, YYYY-MM-DD: the window's first day, whatever the
-    * span. A tap on the year opens a keypad for the year, one on MM-DD a
-    * keypad for both as MMDD. */
-   char ys[8];
-   char md[8];
-   (void)snprintf(ys, sizeof ys, "%04ld", clamp_l(m->gh.y, 0, 9999));
-   (void)snprintf(md, sizeof md, "%02ld-%02ld", clamp_l(m->gh.mo, 1, 12),
-                  clamp_l(m->gh.d, 1, 31));
-
-   /* The pieces in reading order, each with the part a tap on it retypes,
-    * or -1 for the separator. */
-   const struct {
-      const char *s;
-      int part;
-   } seg[3] = {
-       {ys,  GH_PART_YEAR},
-       {"-", -1          },
-       {md,  GH_PART_MMDD}
-   };
-
-   const int ns = 3;
-   int dx       = x;
-   for (int k = 0; k < ns; k++) {
-      const int w = str_len(seg[k].s) * 6 * tsc;
-      draw_str(px, fb, dx, y, tsc, seg[k].s, UI_TEXT);
-      /* The hit covers the piece and, toward a neighbouring separator or
-       * weekday, half a character of it, so a separator is shared between
-       * the parts either side; two parts that touch meet at their common
-       * edge. The first reaches the screen's edge. */
-      if (seg[k].part >= 0) {
-         const int open_l = k > 0 && seg[k - 1].part < 0;
-         const int open_r = k + 1 < ns && seg[k + 1].part < 0;
-         const int hx     = k == 0 ? 0 : dx - (open_l ? 3 * tsc : 0);
-         const int hr     = dx + w + (open_r ? 3 * tsc : 0);
-         add_hit_ix(h, ui_rect(hx, y - (3 * sc), hr - hx, (2 * lh) - (2 * sc)),
-                    MA_GLUHIST_DATE, seg[k].part);
-      }
-      dx += w;
+   /* THE TITLE IS THE SPAN: "DEC 2026", "OCT-DEC 2026", or "2026". The whole
+    * title line closes the screen, as on every menu. */
+   {
+      char span[16];
+      span_nav_name(&m->gh.nav, span, (int)sizeof span);
+      draw_str(px, fb, x, y, tsc, span, UI_TEXT);
    }
-   /* THE REST OF THE TITLE LINE CLOSES THE SCREEN, as on every menu: from
-    * where the date ends to the X and the screen's edge. */
-   add_hit_ix(h, ui_rect(dx, y - (3 * sc), fb->width - dx, (2 * lh) - (2 * sc)),
+   add_hit_ix(h, ui_rect(0, y - (3 * sc), fb->width, (2 * lh) - (2 * sc)),
               MA_GLUHIST_BACK, 0);
    y += 2 * lh;
 
-   /* The step columns leave room either side for the buttons that go to
-    * the first reading and to today: the pager's |< and >| icons at the
-    * title size, 1 sc of padding either side. */
-   const int ew = (5 * tsc) + (2 * sc);
-   const int sx = x + ew + gap;
-   const int sw = (rx - x - (2 * ew) - (5 * gap)) / 4;
+   /* THE SPAN'S BUTTONS, the FOOD and EXERCISE LOGS' own row, with 3M. */
+   span_nav_row(fb, h, &m->gh.nav, x, rx, y, bh, sc, MA_GLUHIST_MON,
+                MA_GLUHIST_SPAN, 1);
+   y += bh + (4 * sc);
 
-   /* THE STEPS, two rows of four: days and weeks, then months and years,
-    * each backward from the larger unit to the smaller and forward from the
-    * smaller to the larger, so each pair mirrors about the middle. See the
-    * width budget above. */
-   {
-      static const char *const lab[2][4] = {
-          {"-WEEK", "-DAY",   "+DAY",   "+WEEK"},
-          {"-YEAR", "-MONTH", "+MONTH", "+YEAR"},
-      };
-      static const int ix[2][4] = {
-          {GH_WEEK_BACK, GH_DAY_BACK,   GH_DAY_ON,   GH_WEEK_ON},
-          {GH_YEAR_BACK, GH_MONTH_BACK, GH_MONTH_ON, GH_YEAR_ON},
-      };
-      for (int row = 0; row < 2; row++) {
-         for (int k = 0; k < 4; k++)
-            gh_button(fb, h, sx + (k * (sw + gap)), y, sw, bh, sc, lab[row][k],
-                      UI_TEXT, MA_GLUHIST_STEP, ix[row][k]);
-         y += bh + (6 * sc);
-      }
-      /* THE ENDS: one button the height of both rows each side, |< to the
-       * window that starts with the first reading's day, >| to the one that
-       * ends with today, both keeping the span. */
-      const int ey = y - (2 * (bh + (6 * sc)));
-      const int eh = (2 * bh) + (6 * sc);
-
-      const struct {
-         int ex;
-         const uint8_t *ic;
-         int step;
-      } end[2] = {
-          {x,                     icon_pg_first, GH_FIRST},
-          {sx + (4 * (sw + gap)), icon_pg_last,  GH_TODAY}
-      };
-
-      for (int k = 0; k < 2; k++) {
-         draw_frame(px, fb, end[k].ex, ey, ew, eh, UI_MUTED);
-         draw_icon(px, fb, end[k].ex + ((ew - (5 * tsc)) / 2),
-                   ey + ((eh - (7 * tsc)) / 2), tsc, end[k].ic, UI_TEXT);
-         add_hit_ix(h, ui_rect(end[k].ex, ey, ew, eh), MA_GLUHIST_STEP,
-                    end[k].step);
-      }
-   }
-   y += 4 * sc;
-
-   /* THE SPAN ROW, the main screen's tab row: the five spans in the normal
-    * font right above the plot, the chosen one lit. While a finger scrubs
-    * the plot the row shows the readout of the point under it, as the main
-    * screen's does. */
+   /* THE READOUT ROW right above the plot: while a finger scrubs the plot it
+    * shows the point under it, as the main screen's tab row does. */
    const int plot_x = 2 * sc;
    const int plot_w = fb->width - (4 * sc);
    const int rowh   = 14 * sc;
    const int scrub  = m->plot.scrub >= 0 && m->plot.scrub < m->plot.nhist;
-   if (scrub) {
+   if (scrub)
       ui_glu_scrub_row(fb, m, plot_x + (2 * sc), y, plot_w - (4 * sc), sc);
-   } else {
-      const int colw = plot_w / HSPAN_N;
-      const int laby = y + ((rowh - (7 * sc)) / 2);
-      for (int k = 0; k < HSPAN_N; k++) {
-         const int lw = str_len(g_span_lbl[k]) * 6 * sc;
-         const int tx = plot_x + (k * colw);
-         draw_str(px, fb, tx + ((colw - lw) / 2), laby, sc, g_span_lbl[k],
-                  k == m->gh.span ? UI_TEXT : UI_MUTED);
-         add_hit_ix(h, ui_rect(tx, y, colw, rowh), MA_GLUHIST_SPAN, k);
-      }
-   }
    y += rowh;
 
    /* WHAT IS LEFT, shared between the plot and the profile, after the bar

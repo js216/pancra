@@ -37,7 +37,6 @@ int str_len(const char *s);
 #define FONT_NOTE(sc)  (((sc) * 2) / 3) /* in-plot marks: the 70/180 labels */
 #define FONT_BODY(sc)  (sc)             /* rows, values: almost all text     */
 #define FONT_TITLE(sc) ((sc) * 2)       /* screen titles and form values     */
-#define FONT_HUGE(sc)  ((sc) * 3)       /* the main screen's '+'             */
 
 /* 5x7 status icons, same bitmap format as the glyphs, for states a letter
  * cannot say. Pure data like the font tables; the renderer's draw_icon blits

@@ -81,8 +81,6 @@ static const struct kp_info g_modes[KP_NMODES] = {
     /* THE DAY'S CALORIE GOAL, whole kcal in four slots -- exactly
      * foodrow.h's ceiling (FOOD_GOAL_KCAL_MAX). */
     [KP_GOAL_KCAL] = {"KCAL GOAL",     4, 0, KP_UNIT_NONE, 0, 0, 0},
-    [KP_GH_YEAR]   = {"YEAR",          4, 0, KP_UNIT_NONE, 0, 0, 0},
-    [KP_GH_MMDD]   = {"DATE (MMDD)",   4, 0, KP_UNIT_NONE, 0, 0, 0},
 };
 
 /* A mode this build does not define draws nothing and takes nothing. NOT the
@@ -177,8 +175,6 @@ enum kp_form kp_form_of(enum keypad_mode mode)
       case KP_NUDGE_HIGH:
       case KP_SYNC_CODE:
       case KP_GOAL_KCAL:
-      case KP_GH_YEAR:
-      case KP_GH_MMDD:
       case KP_NMODES: return KP_FORM_NONE;
    }
    return KP_FORM_NONE;

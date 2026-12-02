@@ -1488,8 +1488,6 @@ static void build_forms(struct frame_ctx *f, struct screen *m)
     * there are and how many pages that is. */
    m->dev.nold     = f->nold;
    m->dev.dev_page = f->mv.dev_page;
-   for (int i = 0; i < SC_MAX; i++)
-      m->prefs.shortcut[i] = f->prefs.shortcut[i];
 
    /* Must hold the LONGEST entry any keypad accepts, not just a PIN -- the text
     * keypad collects a sensor name, a server address and an account email

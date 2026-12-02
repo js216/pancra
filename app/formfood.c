@@ -87,7 +87,7 @@ static struct food_draft g_food = {
  * the reason form_wt_action pushes SCR_WEIGHT under the keypad: nav_go RETURNS
  * to a screen already on the path rather than pushing a second copy, so picking
  * a food pops back to the form and the form's own exit goes to whatever opened
- * the flow -- the ADD menu or the main screen -- without either of them being
+ * the flow -- the main screen -- without it being
  * named here. Skipping the push instead leaves the form off the path, and then
  * the two exits chase each other and nothing reaches the main screen. That
  * failure has happened in this file before; the comment in form_wt_action is

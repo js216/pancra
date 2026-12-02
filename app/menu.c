@@ -76,7 +76,7 @@ static int g_sys_bucket = -1;
 static int g_sys_bg;
 
 /* How deep the navigation path was when the ADD-A-DEVICE flow began (the
- * ADD menu, the ADD DEVICE picker, or the screen the pairing tick opened the
+ * ADD DEVICE picker, or the screen the pairing tick opened the
  * candidate list over), so every abort inside it lands exactly there --
  * recorded, never inferred (see nav_mark()). Set from outside this file only
  * by menu_pair_mark_here. */
@@ -357,8 +357,7 @@ static int remote_menu_action(int action)
    return 1;
 }
 
-/* THE DEVICE LISTS: opening them, paging them, and the pinned-shortcut
- * checkboxes that live on the same screen. */
+/* THE DEVICE LISTS: opening them and paging them. */
 static int devlist_menu_action(int action, int ix)
 {
    if (action == MA_DEVICES_OPEN) {
@@ -371,33 +370,6 @@ static int devlist_menu_action(int action, int ix)
          g_dev_page = 0; /* a fresh entry always opens on page 1 */
       }
       nav_go(SCR_DEVICES);
-   } else if (action == MA_SCTOGGLE) {
-      /* Toggle a main-screen PIN. The list is kept DENSE -- removing the
-       * middle one closes the gap -- because the main screen walks it and an
-       * empty slot between two live ones would draw a hole in the row.
-       *
-       * At SC_MAX the extra tap is REFUSED rather than evicting something:
-       * the user picked those, and silently dropping one to make room is the
-       * kind of helpfulness that loses a setting. The status line says why,
-       * so the tap is not simply inert -- and it says the LIMIT rather than a
-       * number typed here, which was still "3 PINS MAX" two rises after the
-       * limit stopped being three. */
-      /* The STABLE id, not the touch code: this goes to disk. See
-       * enum shortcut_id in settings.h. */
-      int id = ui_shortcut_id(ix);
-      if (settings_pinned(id)) {
-         if (settings_pin_remove(id) != SETTINGS_OK)
-            set_status_refused("PIN NOT SAVED");
-      } else {
-         int pr = settings_pin_add(id);
-         if (pr == SETTINGS_FULL) {
-            char full[24];
-            (void)snprintf(full, sizeof full, "%d PINS MAX", SC_MAX);
-            set_status_refused(full);
-         } else if (pr != SETTINGS_OK) {
-            set_status_refused("PIN NOT SAVED");
-         }
-      }
    } else if (action == MA_DEVPAGE) {
       g_dev_page = ix;
    } else if (action == MA_OLDDEV_OPEN) {
@@ -641,10 +613,8 @@ static int device_add_action(int action, int ix)
    } else if (action == MA_TYPE) {
       /* Every abort inside the pairing flow (keypad X, device-list cancel)
        * returns to where the flow BEGAN, which is here. A mark, not a screen:
-       * the ADD menu enters this without going through the type picker, so
-       * "the screen the type was tapped on" is ADDMENU by one route and
-       * SENSTYPE by another -- and the depth is right for both, including any
-       * third route added later. */
+       * "the screen the type was tapped on" can differ by route, and the
+       * depth is right for every one, including any added later. */
       g_pair_mark = nav_mark();
       sel_set_add_type(ix);
       /* A CGM pairs with a code on the keypad; a meter bonds at the OS
@@ -1150,17 +1120,13 @@ static int shortcut_action(int action, int ix)
    struct prefs sp;
    settings_get(&sp);
    (void)ix; /* no indexed action in this family */
-   if (action == MA_ADD_OPEN) {
-      nav_go(SCR_ADDMENU);
-   } else if (action == MA_INSLOG_BACK || action == MA_WTLOG_BACK ||
-              action == MA_ALARM_BACK || action == MA_DEVICES_BACK) {
+   if (action == MA_INSLOG_BACK || action == MA_WTLOG_BACK ||
+       action == MA_ALARM_BACK || action == MA_DEVICES_BACK) {
       /* Every X that simply pops to wherever its screen was opened FROM. One
        * branch because it is one rule: nav_back() reads the recorded origin,
        * so there is nothing per-screen left to say -- and four identical
        * bodies scattered down the chain is exactly how hardcoded exit
-       * targets drift apart -- each log is reachable from the ADD menu OR
-       * from a main-screen shortcut, so a comment claiming "where it opened"
-       * over code naming one fixed menu is the failure mode. */
+       * targets drift apart. */
       nav_back();
    } else if (action == MA_STATBAR || action == MA_LOCKSCR ||
               action == MA_NOTIF_REOPEN) {
@@ -1193,7 +1159,6 @@ int menu_back_code(int *ix)
    *ix = 0;
    switch (cur_screen()) {
       case SCR_SETTINGS:
-      case SCR_ADDMENU: return MA_CLOSE;
       case SCR_DEVICES: return MA_DEVICES_BACK;
       case SCR_KEYPAD: /* menu_action gates on kp_mode, exactly like the X
                         */

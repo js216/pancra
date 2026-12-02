@@ -128,9 +128,9 @@ void render_settings(struct ANativeWindow_Buffer *fb, const struct screen *m,
    /* THE ROW IS THE SWITCH. Every other entry on this screen is a door, and
     * this one is not -- there is exactly one thing to decide about step
     * counting and a whole submenu to hold it would be a screen with one
-    * control on it. The PLOT has its own way in, from the ADD menu, because
-    * looking at the data and deciding whether to collect it are different
-    * errands. */
+    * control on it. The PLOT has its own way in, the main screen's EX LOG,
+    * because looking at the data and deciding whether to collect it are
+    * different errands. */
    menu_row(fb, h, y, sc, lh, "STEP COUNTING", m->food.steps_on ? "ON" : "OFF",
             m->food.steps_on ? UI_OK : UI_MUTED, MA_STEPS_TOGGLE, 0);
    y += rowpitch;
@@ -727,60 +727,35 @@ void render_remote(struct ANativeWindow_Buffer *fb, const struct screen *m,
 
 /* ---- per-sensor screen: attributes above, actions below ---- */
 
-/* The two groups the shortcut buttons are drawn in: the ones that record
- * something, and the ones that open a log of what was recorded. */
-enum sc_sect { SC_SECT_LOG, SC_SECT_VIEW };
-
-/* `id` is what settings.c stores (settings.h, enum shortcut_id) and `code` is
- * the touch code this build happens to use. Two columns, because they answer
- * different questions and change on different schedules: the id is a file
- * format and may never move, the code is an implementation detail of the
- * dispatcher and has already been renumbered once. */
-/* THREE WIDTHS, THREE NAMES.
+/* THE MAIN SCREEN'S NINE BUTTONS, in the order they are drawn, three to a
+ * row: the five that record something, then the four that open a log of what
+ * was recorded. `code` is the touch code a tap dispatches.
  *
- * A button that owns a whole row can say "VIEW EXERCISE LOG"; one of three
- * across can barely say "EX LOG". Carrying only those two extremes meant a
- * button at HALF width -- the common case on the main screen, two to a row --
- * had to use the three-across form and wasted half its width saying "EXER".
+ * TWO NAMES EACH: the one to draw where it fits, and a shorter one for a
+ * button too narrow for it. Each entry states both rather than deriving one,
+ * because where a phrase can be cut is a fact about the phrase.
  *
- * So the name is chosen by how many share the row, and the middle column is
- * the one that was missing. Each entry states all three rather than deriving
- * them, because where a phrase can be cut is a fact about the phrase.
- *
- * NO TWO ENTRIES MAY SHARE A NAME WITHIN A COLUMN, and that is not a matter
- * of taste. LOG WEIGHT and VIEW WEIGHT LOG are pinnable side by side, so a
- * half column that abbreviated both to "WEIGHT" put two identical buttons on
- * the main screen -- one of which opens a table and the other of which starts
- * recording a weight. Every VIEW entry therefore keeps the word LOG at every
- * width, which is the thing that distinguishes it from the action that fills
- * that log. Check all three columns when adding a row. */
+ * NO TWO ENTRIES MAY SHARE A NAME IN EITHER COLUMN. WEIGHT and WEIGHT LOG sit
+ * on the same screen, one starting a weighing and the other opening a table,
+ * so every log keeps the word LOG at both lengths. */
 static const struct {
-   int id;
    int code;
-   const char *full;  /* alone on the row */
-   const char *half;  /* two across */
-   const char *third; /* three across */
-   int sect; /* SC_SECT_LOG or SC_SECT_VIEW -- which group it renders in */
+   const char *name;  /* where it fits */
+   const char *brief; /* where it does not */
 } ui_sc_tab[] = {
-    {SC_INS_FAST, MA_INS_FAST,     "FAST INSULIN",      "FAST INS",     "FAST",     SC_SECT_LOG},
-    {SC_INS_SLOW, MA_INS_SLOW,     "SLOW INSULIN",      "SLOW INS",     "SLOW",     SC_SECT_LOG},
-    {SC_WEIGHT,   MA_WT_OPEN,      "WEIGHT",            "WEIGHT",       "WEIGHT",   SC_SECT_LOG},
-    {SC_FOOD,     MA_FOOD_OPEN,    "FOOD",              "FOOD",         "FOOD",     SC_SECT_LOG},
-    /* LAST IN ITS SECTION, and the odd one: every button above opens a form
-     * and is finished when that form is confirmed, while this one records by
-     * being LEFT ALONE. It is in this table so it can be PINNED like the
-     * rest; what it cannot share is the drawing, because its level, colour
-     * and countdown are not a label -- see ui_exercise_button, which both the
-     * menu below and the main screen call. */
-    {SC_EXERCISE, MA_EXERCISE,     "EXERCISE",          "EXERCISE",     "EXER",     SC_SECT_LOG},
-    {SC_INSLOG,   MA_INSLOG_OPEN,  "VIEW INSULIN LOG",  "INSULIN LOG",  "INS LOG",
-     SC_SECT_VIEW                                                                              },
-    {SC_WTLOG,    MA_WTLOG_OPEN,   "VIEW WEIGHT LOG",   "WEIGHT LOG",   "WT LOG",
-     SC_SECT_VIEW                                                                              },
-    {SC_FOODLOG,  MA_FOODLOG_OPEN, "VIEW FOOD LOG",     "FOOD LOG",     "FOOD LOG",
-     SC_SECT_VIEW                                                                              },
-    {SC_EXLOG,    MA_EXLOG_OPEN,   "VIEW EXERCISE LOG", "EXERCISE LOG", "EX LOG",
-     SC_SECT_VIEW                                                                              },
+    {MA_INS_FAST,     "FAST INS",     "FAST"    },
+    {MA_INS_SLOW,     "SLOW INS",     "SLOW"    },
+    {MA_WT_OPEN,      "WEIGHT",       "WEIGHT"  },
+    {MA_FOOD_OPEN,    "FOOD",         "FOOD"    },
+    /* The odd one: every button above opens a form and is finished when that
+     * form is confirmed, while this one records by being LEFT ALONE. Its
+     * level, colour and countdown are not a label -- see ui_exercise_button,
+     * which the main screen draws it with. */
+    {MA_EXERCISE,     "EXERCISE",     "EXER"    },
+    {MA_INSLOG_OPEN,  "INSULIN LOG",  "INS LOG" },
+    {MA_WTLOG_OPEN,   "WEIGHT LOG",   "WT LOG"  },
+    {MA_FOODLOG_OPEN, "FOOD LOG",     "FOOD LOG"},
+    {MA_EXLOG_OPEN,   "EXERCISE LOG", "EX LOG"  },
 };
 
 #define UI_SC_N ((int)(sizeof ui_sc_tab / sizeof ui_sc_tab[0]))
@@ -790,246 +765,16 @@ int ui_shortcut_code(int slot)
    return (slot >= 0 && slot < UI_SC_N) ? ui_sc_tab[slot].code : 0;
 }
 
-const char *ui_shortcut_label(int slot, int percol)
+const char *ui_shortcut_label(int slot, int brief)
 {
    if (slot < 0 || slot >= UI_SC_N)
       return "";
-   /* BY HOW MANY SHARE THE ROW. Anything past three is not a width this app
-    * lays out, and clamping rather than indexing past the end is what keeps a
-    * future four-across from reading a neighbour's name. */
-   if (percol >= 3)
-      return ui_sc_tab[slot].third;
-   if (percol == 2)
-      return ui_sc_tab[slot].half;
-   return ui_sc_tab[slot].full;
-}
-
-int ui_shortcut_id(int slot)
-{
-   return (slot >= 0 && slot < UI_SC_N) ? ui_sc_tab[slot].id : SC_NONE;
-}
-
-/* Which of the two groups the shortcut renders in: SC_SECT_LOG for the
- * buttons that record something, SC_SECT_VIEW for the ones that open a log. */
-int ui_shortcut_sect(int slot)
-{
-   return (slot >= 0 && slot < UI_SC_N) ? ui_sc_tab[slot].sect : SC_SECT_LOG;
-}
-
-/* THE SLOT DRAWN k-TH IN THE ADD MENU, top to bottom; -1 once k runs past
- * the last one.
- *
- * The ADD menu draws its two sections in turn, each ascending, so menu order
- * is section-major rather than plain table order. It is the ORDER THE USER
- * LEARNS the buttons in, which is why the main screen lays its pinned
- * shortcuts out by it -- and stating it once here, beside the loops that
- * render those sections, is what keeps the two screens agreeing when an entry
- * is added to the table in the middle of a section or at its end. */
-int ui_shortcut_menu_nth(int k)
-{
-   static const int order[] = {SC_SECT_LOG, SC_SECT_VIEW};
-   int seen                 = 0;
-   if (k < 0)
-      return -1;
-   for (unsigned s = 0; s < sizeof order / sizeof order[0]; s++)
-      for (int i = 0; i < UI_SC_N; i++) {
-         if (ui_sc_tab[i].sect != order[s])
-            continue;
-         if (seen++ == k)
-            return i;
-      }
-   return -1;
-}
-
-int ui_shortcut_slot_by_id(int id)
-{
-   if (id <= SC_NONE)
-      return -1;
-   for (int i = 0; i < UI_SC_N; i++)
-      if (ui_sc_tab[i].id == id)
-         return i;
-   return -1; /* stored by a build that offered a pin this one does not */
-}
-
-/* Is this shortcut SLOT already pinned to the main screen? Asked by slot
- * rather than by touch code, because what is stored is the stable id. */
-static int sc_on(const struct screen *m, int slot)
-{
-   int id = ui_shortcut_id(slot);
-   if (id <= SC_NONE)
-      return 0;
-   for (int i = 0; i < SC_MAX; i++)
-      if (m->prefs.shortcut[i] == id)
-         return 1;
-   return 0;
-}
-
-void render_addmenu(struct ANativeWindow_Buffer *fb, const struct screen *m,
-                    struct hits *h)
-{
-   uint32_t *px = fb->bits;
-   /* 26 rows. What that has to cover is worked out where `gap` is chosen
-    * below; the font is not what gives way when it gets tight. */
-   int sc  = ui_fit_scale(fb->width, fb->height, 26);
-   int tsc = FONT_TITLE(sc);
-   int lh  = 16 * sc;
-   int x   = 4 * sc;
-   int rx  = fb->width - (4 * sc);
-   int y   = (fb->height / 20) + (8 * sc);
-
-   draw_str(px, fb, x, y, tsc, "ADD ...", UI_TEXT);
-   draw_str(px, fb, rx - (6 * tsc), y, tsc, "X", UI_TEXT);
-   /* This menu opens from the MAIN screen, so its X returns there (MA_CLOSE),
-    * not into SETTINGS. Generous close target across the title band. */
-   add_hit_ix(h, ui_rect(0, y - (3 * sc), fb->width, 2 * lh), MA_CLOSE, 0);
-   /* TWO ROWS UNDER THE TITLE, not three: whitespace is what this screen
-    * spends when it needs height, never the font. */
-   y += 2 * lh;
-
-   /* TWO SECTIONS. LOG is what the user records by hand -- the insulin type
-    * is chosen HERE (FAST / SLOW), so the form opens already knowing it, and
-    * weight, food and exercise sit alongside because they are the same kind
-    * of act. VIEW LOG opens the tables those entries land in.
-    *
-    * NO DEVICES SECTION. Adding a sensor or a meter belongs to the DEVICES
-    * screen, which owns the whole of a device's life -- pairing it, naming
-    * it, retiring it -- and duplicating the type picker here made this menu
-    * carry three buttons for an act that is not "add an entry" at all. */
-   int bw = fb->width - (2 * x);
-   /* Air BETWEEN buttons: this screen is nothing but stacked buttons,
-    * several of them destructive-adjacent, so the separation is what stops a
-    * mistap. Header-to-button spacing stays at one row, which keeps each
-    * label visibly attached to the button it names.
-    *
-    * HALF A ROW, and the arithmetic that allows it, in sc at the 26-row
-    * budget (416): 32 title band + 16 LOG header + 5*25 LOG buttons + the
-    * section break (16 - gap) + 16 VIEW header + 4*25 VIEW buttons = 305,
-    * plus nine gaps (one after each button). At gap 8 that is 369, clearing
-    * by 47; a full row would need 433 and does not fit.
-    *
-    * NOT taken out of the FONT. Shrinking the text to make room is a
-    * standing prohibition here -- ui_fit_scale's row count is a cliff, and
-    * one more row makes every label on the screen smaller. Air between
-    * controls is the only thing this screen has to give, and the sweep across
-    * window geometries is the authority on whether it has given enough. */
-   int gap = lh / 2;
-   /* THE PIN COLUMN. A checkbox per promotable action at the right, under its
-    * own header, with the buttons shortened to make room -- a quarter of the
-    * old button width, which is enough for the header and a comfortable tap
-    * target without making the labels wrap.
-    *
-    * Headed PIN, not SHORTCUT: the box does not create a shortcut somewhere
-    * else to be gone looking for, it PINS this action to the main screen, and
-    * the shorter word says the same thing in three characters.
-    *
-    * Every promotable action gets one, so the column runs the full height of
-    * the screen and the two sections share one axis. */
-   int scw = bw / 4;   /* the checkbox column */
-   int lbw = bw - scw; /* what the LOG buttons keep */
-   int scx = x + lbw + (2 * sc);
-   /* SQUARE, and as tall as the button it controls (menu_button's own 25*sc):
-    * a checkbox is the control for the thing beside it, so it should read as
-    * that thing's partner rather than as a mark of punctuation after it. The
-    * column always has room -- scw is bw/4, and ui_fit_scale bounds sc by
-    * width at w/(33*6), so bw/4 >= 47*sc. */
-   int cbs = 25 * sc;
-   int cbx = scx + (((scw - (2 * sc)) - cbs) / 2);
-   draw_str(px, fb, x, y, sc, "LOG", UI_MUTED);
-   {
-      /* Centred over the boxes, so header and column share one axis. */
-      int hw = ((str_len("PIN") * 6) - 1) * sc;
-      int hx = cbx + ((cbs - hw) / 2);
-      draw_str(px, fb, hx, y, sc, "PIN", UI_MUTED);
-   }
-   y += lh;
-   /* The buttons NAME what they log. "FAST" and "SLOW" were only unambiguous
-    * while insulin was the sole thing on this screen; with weight beside them
-    * a bare "FAST" is a button whose meaning depends on a header three rows
-    * up, which is not a property to rely on when the tap logs a medication. */
-   for (int i = 0; i < ui_shortcut_count(); i++) {
-      if (ui_shortcut_sect(i) != SC_SECT_LOG)
-         continue;
-      int code = ui_shortcut_code(i);
-      int on   = sc_on(m, i);
-      int by   = y;
-      /* One entry in this table is not a plain button: EXERCISE carries its
-       * own level, colour and settling countdown. It still gets a PIN box and
-       * the same width as its neighbours -- only the drawing differs. */
-      if (code == MA_EXERCISE)
-         y = ui_exercise_button(fb, h, x, y, lbw, sc, m->food.ex_level,
-                                m->food.ex_remaining, EX_SETTLE_S,
-                                ui_shortcut_label(i, 1), UI_TEXT);
-      /* WEIGHT WEARS A BULLET when a day has gone by without one. The prompt
-       * belongs on the button rather than anywhere else on the screen because
-       * the button is what answers it: seeing the mark and acting on it is
-       * one tap, with nothing to read in between. */
-      else if ((code == MA_WT_OPEN && ui_weight_due(m)) ||
-               (code == MA_INS_SLOW && ui_slow_ins_due(m)))
-         y = menu_button_mark(fb, h, x, y, lbw, sc, ui_shortcut_label(i, 1),
-                              UI_TEXT, UI_MARK_WT, code, 0);
-      else
-         y = menu_button(fb, h, x, y, lbw, sc, ui_shortcut_label(i, 1), UI_TEXT,
-                         code, 0);
-      /* The box shares the button's top and bottom edge (they are the same
-       * height), and its TARGET is the whole column cell -- this one sits
-       * right beside a button that logs a medication, so the two must not be
-       * easy to confuse. Recorded AFTER the button and inside its row:
-       * ui_hit_idx scans backwards, so the box wins its own rectangle while
-       * the rest of the row still logs. */
-      draw_checkbox(px, fb, cbx, by, cbs, sc, on, on ? UI_OK : UI_FAINT);
-      add_hit_ix(h, ui_rect(x + lbw, by, bw - lbw, y - by), MA_SCTOGGLE, i);
-      y += gap;
-   }
-
-   /* ---- VIEW LOG: TWO COLUMNS, AND THAT IS WHAT PAID FOR THE SECTION ----
-    *
-    * The comment above this function has said for three rounds that the
-    * screen is full and "the next one needs pagination or a two-column LOG
-    * section, not another slice off the whitespace". This is that section.
-    * Splitting the VIEW buttons off costs a header (one row) and adding the
-    * exercise log costs a button, which one column cannot absorb -- four
-    * buttons in a 2x2 grid occupy two rows rather than four and pay for both
-    * with room to spare.
-    *
-    * ABBREVIATED LABELS, because a half-width cell cannot hold "VIEW INSULIN
-    * LOG" (16 chars = 96*sc) and ui_fit_scale only guarantees 190*sc of
-    * button width, i.e. ~95*sc per cell. The abbreviations already exist for
-    * the main screen's pins and say the same thing in seven characters; the
-    * word VIEW moves into the header, where it is said once for all four.
-    * The font is NOT what gives way here -- that is a standing prohibition.
-    *
-    * The PIN box goes INSIDE the cell, at its right edge, so each button
-    * keeps the checkbox it had when these were full-width rows. Nothing that
-    * was pinnable stopped being pinnable. */
-   y += lh - gap;
-   draw_str(px, fb, x, y, sc, "VIEW LOG", UI_MUTED);
-   y += lh;
-   /* FULL-WIDTH ROWS, like the LOG buttons above them and for the same
-    * reason: each keeps its whole label and its PIN box sits in the same
-    * column all the way down the screen. They were paired two to a row only
-    * because a DEVICES section below needed the height; with device types
-    * added from the DEVICES screen instead, the height is here to spend. */
-   for (int i = 0; i < ui_shortcut_count(); i++) {
-      if (ui_shortcut_sect(i) != SC_SECT_VIEW)
-         continue;
-      int on = sc_on(m, i);
-      /* FOOD LOG carries the day's calorie bar; see ui_foodlog_button. */
-      int ny = ui_shortcut_code(i) == MA_FOODLOG_OPEN
-                   ? ui_foodlog_button(fb, h, x, y, lbw, sc, m,
-                                       ui_shortcut_label(i, 1), UI_TEXT)
-                   : menu_button(fb, h, x, y, lbw, sc, ui_shortcut_label(i, 1),
-                                 UI_TEXT, ui_shortcut_code(i), 0);
-      /* cbx and the same target rectangle the LOG boxes use, so the whole
-       * PIN column sits on one axis under its header rather than stepping
-       * left halfway down the screen. */
-      draw_checkbox(px, fb, cbx, y, cbs, sc, on, on ? UI_OK : UI_FAINT);
-      add_hit_ix(h, ui_rect(x + lbw, y, bw - lbw, ny - y), MA_SCTOGGLE, i);
-      y = ny + gap;
-   }
+   return brief ? ui_sc_tab[slot].brief : ui_sc_tab[slot].name;
 }
 
 /* ---- LOG INSULIN: units / date / time, then CONFIRM or DISCARD. The type
- * (FAST/SLOW) is chosen on the ADD menu and fixed in this form's title. ---- */
+ * (FAST/SLOW) is chosen by the main screen's button and fixed in this form's
+ * title. ---- */
 
 /* One "NAME   <big value>" row; tapping the VALUE opens the keypad for
  * exact entry (arrows and steppers proved too fiddly at phone size --
@@ -1123,7 +868,7 @@ void render_markpick(struct ANativeWindow_Buffer *fb, const struct screen *m,
                      - (ngrid * lh)       /* the grid labels */
                      - ((ngrid * lh) / 2) /* the half-line gap after each */
                      - (lh / 2); /* keep the last row off the very edge */
-   int cellmax  = (gridav > gridrows) ? gridav / gridrows : 1;
+   int cellmax     = (gridav > gridrows) ? gridav / gridrows : 1;
 
    /* SHAPE grid: each shape as a glyph in the sensor's own colour. */
    draw_str(px, fb, x, y, sc, "SHAPE", UI_MUTED);
