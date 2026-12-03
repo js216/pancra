@@ -185,7 +185,8 @@ int ex_points(const struct screen *m, const struct span_nav *nav,
  * the left axis and steps off the right. */
 void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
                 const struct log_pt *p, int n, long from, long to, int px0,
-                int py0, int pw, int ph, int sc, long tz_off, int hilite);
+                int py0, int pw, int ph, int sc, long tz_off, int hilite,
+                int hours);
 
 /* The FOOD LOG chart's bar under finger x, or -1: the same slots
  * render_foodlog draws them in. */

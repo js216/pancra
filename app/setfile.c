@@ -326,6 +326,7 @@ int set_str_field(char *field, int cap, const char *val, render_fn render)
 
 char g_info_path[256];
 char g_alarm_path[256];
+char g_alarm_hist_path[256];
 char g_settings_path[256];
 char g_code_path[256];
 char g_remote_path[256];
@@ -343,6 +344,9 @@ int settings_paths(const char *dir)
    if (!(data_path(g_info_path, sizeof g_info_path, dir, "/stelo.info")))
       ok = 0;
    if (!(data_path(g_alarm_path, sizeof g_alarm_path, dir, "/alarm.cfg")))
+      ok = 0;
+   if (!(data_path(g_alarm_hist_path, sizeof g_alarm_hist_path, dir,
+                   "/alarms.csv")))
       ok = 0;
    if (!(data_path(g_settings_path, sizeof g_settings_path, dir,
                    "/settings.cfg")))

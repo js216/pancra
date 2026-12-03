@@ -14,6 +14,7 @@
  * driver lock.
  */
 #include "syncjni.h"
+#include "alarmcfg.h" /* alarm_hist_path: the thresholds' history is synced */
 #include "calib.h"
 #include "dexlibc.h" /* open/lseek: the state stamp */
 #include "exercise.h"
@@ -300,6 +301,8 @@ void syncjni_register_logs(void)
        {"food",      food_path(),       1},
        {"exercise",  exercise_path(),   1},
        {"steps",     steps_path(),      1},
+       /* What the alarm and nudge thresholds were, from when (alarmcfg.h). */
+       {"alarms",    alarm_hist_path(), 1},
        /* THE FOOD VOCABULARY IS NOT BUCKETED, and it is the one log here
         * whose rows do not begin with a timestamp -- they are "<id>,<name>".
         * Bucketing splits on the leading field read as a UTC day, so asking
@@ -359,11 +362,12 @@ void syncjni_register_logs(void)
  * Cheap either way: an open/lseek pair per file and a counter, no reading. */
 int64_t syncjni_state_stamp(void)
 {
-   const char *paths[] = {store_path(),    insulin_path(),    weight_path(),
-                          food_path(),     food_types_path(), food_goals_path(),
-                          exercise_path(), sensors_path(),    slots_path(),
-                          steps_path(),    cal_rescale_path()};
-   int64_t total       = 0;
+   const char *paths[] = {
+       store_path(),    insulin_path(),    weight_path(),
+       food_path(),     food_types_path(), food_goals_path(),
+       exercise_path(), sensors_path(),    slots_path(),
+       steps_path(),    alarm_hist_path(), cal_rescale_path()};
+   int64_t total = 0;
    for (int i = 0; i < (int)(sizeof paths / sizeof paths[0]); i++) {
       if (!paths[i] || !paths[i][0])
          continue;

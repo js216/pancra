@@ -262,17 +262,29 @@ void render_exlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
       long avg     = 0;
       char mins[16];
       char steps[20];
-      if (ex_min_avg(pts, npt, &avg))
-         (void)snprintf(mins, sizeof mins, "%ld MIN", avg);
-      else
-         (void)snprintf(mins, sizeof mins, "-- MIN");
-      if (ex_step_avg(pts, npt, &avg))
-         (void)snprintf(steps, sizeof steps, "%ld STEPS", avg);
-      else
-         (void)snprintf(steps, sizeof steps, "-- STEPS");
+      if (nav.isday) {
+         /* A DAY'S OWN TOTALS: the sum of its hours. */
+         long tm = 0;
+         long ts = 0;
+         for (int i = 0; i < npt / 2; i++) {
+            tm += pts[i].v;
+            ts += pts[(npt / 2) + i].v;
+         }
+         (void)snprintf(mins, sizeof mins, "%ld MIN", tm);
+         (void)snprintf(steps, sizeof steps, "%ld STEPS", ts);
+      } else {
+         if (ex_min_avg(pts, npt, &avg))
+            (void)snprintf(mins, sizeof mins, "%ld MIN", avg);
+         else
+            (void)snprintf(mins, sizeof mins, "-- MIN");
+         if (ex_step_avg(pts, npt, &avg))
+            (void)snprintf(steps, sizeof steps, "%ld STEPS", avg);
+         else
+            (void)snprintf(steps, sizeof steps, "-- STEPS");
+      }
       int lx = x;
-      draw_str(px, fb, lx, y, sc, "AVG/DAY", UI_MUTED);
-      lx += 8 * cw;
+      draw_str(px, fb, lx, y, sc, nav.isday ? "TOTAL" : "AVG/DAY", UI_MUTED);
+      lx += (nav.isday ? 6 : 8) * cw;
       draw_str(px, fb, lx, y, sc, mins, UI_EX_MOD);
       lx += (str_len(mins) + 2) * cw;
       draw_str(px, fb, lx, y, sc, steps, UI_MUTED);
@@ -291,7 +303,7 @@ void render_exlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
    y -= lh / 2;
    const int bh = 20 * sc;
    span_nav_row(fb, h, &nav, x, rx, y, bh, sc, MA_EXCHART_MON, MA_EXCHART_SPAN,
-                0);
+                0, MA_EXCHART_DAY);
    y += bh + (6 * sc);
    const int row_y    = y;
    const int plot_top = y + (12 * sc);
@@ -425,12 +437,18 @@ void render_exlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
       fmt_date(pts[scrub].t, m->tz_off, when, sizeof when);
       /* THE DATE ALONE, AND WITHOUT ITS YEAR: a point is a whole day, not an
        * instant, so the midnight it carries is not a time worth printing, and
-       * the span's name says the year. */
+       * the span's name says the year. On a day, a point is an hour, and its
+       * clock time is what names it. */
       char *lhs = when;
-      if (str_len(when) > 5)
-         lhs = when + 5;
-      if (str_len(lhs) > 5)
-         lhs[5] = 0; /* "MM-DD" */
+      if (nav.isday) {
+         if (str_len(when) > 11)
+            lhs = when + 11; /* "HH:MM" */
+      } else {
+         if (str_len(when) > 5)
+            lhs = when + 5;
+         if (str_len(lhs) > 5)
+            lhs[5] = 0; /* "MM-DD" */
+      }
       /* BOTH SERIES FOR THE PICKED DAY, whichever curve the finger landed on.
        * They are the same day and the plot exists to be read across, so
        * answering with only the trace that was nearest would make the reader
@@ -467,7 +485,7 @@ void render_exlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
 
    int pw = fb->width - (2 * x);
    exlog_plot(px, fb, pts, npt, from, to, x, plot_top, pw, plot_h, sc,
-              m->tz_off, scrub);
+              m->tz_off, scrub, nav.isday);
    /* arg carries sc: the shell needs the SAME scale the plot was drawn at to
     * map a finger x back to an entry, and re-deriving it there would be a
     * second copy of the layout that can drift. */

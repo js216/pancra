@@ -39,6 +39,7 @@
 #include "util.h"
 #include <jni.h>
 #include <jni_md.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <string.h> /* strcmp: whose sensor a saved code is for */
 /* NO <stdio.h>: nothing in this file formats a string. An include list is a
@@ -116,7 +117,7 @@ static const char *link_path(char *out, int cap, const char *base, int link)
 static JavaVM *g_vm;       /* for a JNIEnv on any thread */
 static jclass g_alarm_cls; /* com.jk.pancra.Alarm */
 static jmethodID m_alarm_trigger, m_alarm_silence, m_alarm_beep, m_alarm_chirp,
-    m_alarm_nudge, m_alarm_morse;
+    m_alarm_nudge, m_alarm_morse, m_alarm_blocked;
 
 /* a JNIEnv valid on the calling thread (main-loop touches and binder callbacks
  * both drive the alarm), attaching if necessary */
@@ -210,6 +211,31 @@ void dexble_chirp(int st10)
    (*e)->CallStaticVoidMethod(e, g_alarm_cls, m_alarm_chirp, g_ctx, (jint)st10);
    if ((*e)->ExceptionCheck(e))
       (*e)->ExceptionClear(e);
+}
+
+/* WHAT THE PHONE IS DOING TO THE ALARM'S SOUND (bletrans.h), asked once a
+ * second on the main thread and kept for the frame to read: the question is
+ * three binder calls, which a frame on the drawing path should not make. */
+static _Atomic int g_alarm_block;
+
+void dexble_alarm_block_poll(void)
+{
+   JNIEnv *e = any_env();
+   if (!e || !g_alarm_cls || !m_alarm_blocked)
+      return;
+   jint r = (*e)->CallStaticIntMethod(e, g_alarm_cls, m_alarm_blocked, g_ctx);
+   if ((*e)->ExceptionCheck(e)) {
+      (*e)->ExceptionClear(e);
+      return;
+   }
+   if (r != atomic_load(&g_alarm_block))
+      LOGI("alarm sound blocked by the phone: %d", (int)r);
+   atomic_store(&g_alarm_block, r > 0 ? (int)r : 0);
+}
+
+int dexble_alarm_block(void)
+{
+   return atomic_load(&g_alarm_block);
 }
 
 /* One keyed message (NEW DATAPOINT alert in MORSE mode). `elems` is the
@@ -1295,6 +1321,8 @@ void dexble_set_alarm(JNIEnv *e, jclass alarm_cls)
                                              "(Landroid/content/Context;I)V");
    m_alarm_morse   = (*e)->GetStaticMethodID(
        e, alarm_cls, "morse", "(Landroid/content/Context;Ljava/lang/String;)V");
+   m_alarm_blocked = (*e)->GetStaticMethodID(e, alarm_cls, "blocked",
+                                             "(Landroid/content/Context;)I");
    /* A missed method id leaves a pending NoSuchMethodError, and ANY further
     * JNI call with one pending is illegal -- a VM abort under CheckJNI. The
     * caller goes on to load settings and build strings, so the throw would

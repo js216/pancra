@@ -11,12 +11,61 @@
  */
 #include "alarmcfg.h"
 #include "alarmlogic.h" /* AL_ENTRY_MAX: the load bound = the keypad's */
+#include "clock.h"      /* realtime_s: when a threshold was set */
+#include "dexlibc.h"    /* open, close: does the history exist yet */
 #include "loadresult.h" /* the four answers a stored file can give */
+#include "log.h"
 #include "setpriv.h"
 #include "settings.h" /* struct prefs: the aggregate the engine holds */
 #include "thread.h"   /* the lock this module's state sits behind */
+#include "tzoff.h"    /* tz_off_now: the zone a row was written in */
 #include "util.h"
 #include <stdio.h>
+
+/* ---- THE THRESHOLDS' HISTORY ----------------------------------------------
+ *
+ * alarm.cfg holds what the thresholds ARE; alarms.csv holds what they WERE and
+ * when, one row per change: every threshold as it stood once the change was
+ * saved, so any row read alone says what was armed from that instant on, the
+ * same way a weight row says what was weighed. Append-only, synced like every
+ * other log, and read by nothing on the phone yet. */
+static const char g_hist_hdr[] =
+    "# unix_time,alarm_low,alarm_high,nudge_low,nudge_high,tz_offset_s\n";
+
+const char *alarm_hist_path(void)
+{
+   return g_alarm_hist_path;
+}
+
+static void hist_append(int al, int ah, int nl, int nh)
+{
+   char b[96];
+   int len = snprintf(b, sizeof b, "%ld,%d,%d,%d,%d,%ld\n", (long)realtime_s(),
+                      al, ah, nl, nh, tz_off_now());
+   len     = clampn(len, sizeof b);
+   if (log_append(g_alarm_hist_path, g_hist_hdr, (int)sizeof g_hist_hdr - 1, b,
+                  len) != LOG_OK)
+      LOGW("alarm: the threshold history row was NOT written");
+}
+
+void alarm_hist_start(void)
+{
+   /* THE FIRST ROW IS WHAT WAS ARMED WHEN THE HISTORY BEGAN, so the log does
+    * not start with a gap before the first change anyone makes. Only when
+    * the file does not exist: every later row is a change. */
+   int fd = open(g_alarm_hist_path, O_RDONLY, 0);
+   if (fd >= 0) {
+      close(fd);
+      return;
+   }
+   mutex_lock(&set_lk);
+   const int al = g_p.alarm_low;
+   const int ah = g_p.alarm_high;
+   const int nl = g_p.nudge_low;
+   const int nh = g_p.nudge_high;
+   mutex_unlock(&set_lk);
+   hist_append(al, ah, nl, nh);
+}
 
 int alarm_set_thresholds(int alarm_low, int alarm_high, int nudge_low,
                          int nudge_high)
@@ -54,6 +103,10 @@ int alarm_set_thresholds(int alarm_low, int alarm_high, int nudge_low,
       }
       mutex_unlock(&set_lk);
    }
+   /* A SAVED CHANGE IS A ROW; a refused one is not, since nothing changed. */
+   if (!bad && (alarm_low != old_al || alarm_high != old_ah ||
+                nudge_low != old_nl || nudge_high != old_nh))
+      hist_append(alarm_low, alarm_high, nudge_low, nudge_high);
    return bad ? SETTINGS_UNSAVED : SETTINGS_OK;
 }
 

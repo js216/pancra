@@ -1417,7 +1417,8 @@ static void build_forms(struct frame_ctx *f, struct screen *m)
    m->food.exlog        = f->exlog;
    m->food.exlog_page   = f->fv.exlog_page;
    m->food.exchart_mon  = f->fv.exchart_mon;
-   m->food.exchart_year = f->fv.exchart_year;
+   m->food.exchart_span = f->fv.exchart_span;
+   m->food.exchart_day  = f->fv.exchart_day;
    m->food.steps_on     = f->prefs.steps_on;
    m->food.steps_live   = steps_live();
    /* A COPY, into frame-owned storage, like every other log tail: the sampler
@@ -1589,12 +1590,13 @@ void build_model(struct screen *m)
     * answers about what the user was typing. */
    forms_view_get(&f->fv);
 
-   *m           = (struct screen){0};
-   m->scr       = shell_gate() ? SCR_GATE : cur_screen();
-   m->log_scrub = f->fv.log_scrub;
-   m->now       = now;
-   m->tz_off    = tz_off_now();
-   m->tz_at     = frame_tz_at;
+   *m             = (struct screen){0};
+   m->scr         = shell_gate() ? SCR_GATE : cur_screen();
+   m->log_scrub   = f->fv.log_scrub;
+   m->now         = now;
+   m->alarm_block = dexble_alarm_block();
+   m->tz_off      = tz_off_now();
+   m->tz_at       = frame_tz_at;
 
    build_reading(f, m);
    build_plot(f, m);

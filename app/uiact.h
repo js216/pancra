@@ -133,7 +133,8 @@ enum ui_menu {
    MA_WTDEL_NO,     /* delete confirmation: back to the form */
    MA_WTTAB,        /* ix = tab index */
    MA_EXCHART_MON,  /* EXERCISE LOG plot: show month ix (year*12 + month-1) */
-   MA_EXCHART_SPAN, /* EXERCISE LOG plot: ix 0 = a month, 1 = a year */
+   MA_EXCHART_SPAN, /* EXERCISE LOG plot: ix an enum span_kind */
+   MA_EXCHART_DAY,  /* EXERCISE LOG plot: show civil day ix */
    MA_INSTAB,       /* INSULIN LOG plot: ix = span tab index */
    /* WEIGHT LOG row: ix is the tail index, and opens that entry in the EDIT
     * WEIGHT form. */

@@ -242,7 +242,8 @@ struct forms_view {
    int foodchart_mon;  /* the FOOD LOG chart's month: y*12 + m-1, -1 = now */
    int foodchart_year; /* 1 = the chart shows that month's whole year */
    int exchart_mon;    /* the EXERCISE LOG plot's month: y*12 + m-1, -1 = now */
-   int exchart_year;   /* 1 = the plot shows that month's whole year */
+   int exchart_span;   /* the enum span_kind around it */
+   long exchart_day;   /* the day, as a civil day count, -1 = today */
    int inslog_tab;     /* the INSULIN LOG plot's span */
    int log_scrub;      /* the bar/point under the finger, or -1 */
    int scrub;          /* the glucose plot cursor, -1 = none */

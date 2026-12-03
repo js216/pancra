@@ -7,6 +7,7 @@
  * interface the rest of the app uses. Everything below is the exercise workflow
  * and nothing else -- its draft, its paging, its taps, and its part of the
  * frame. */
+#include "civil.h" /* civil_ymd: a day's month */
 #include "clock.h" /* realtime_s: the instant an edit is judged against */
 #include "exercise.h"
 #include "forms.h"
@@ -23,10 +24,11 @@
 /* Which page of the EXERCISE LOG table is showing. */
 static int g_exlog_page;
 /* THE PLOT'S WINDOW: the month it shows, as year * 12 + month - 1 in local
- * time, or -1 for the current one, and whether it shows that month (0) or the
- * whole year the month is in (1). */
-static int g_exchart_mon = -1;
-static int g_exchart_year;
+ * time, or -1 for the current one; the enum span_kind around it; and the day
+ * the day span shows, a civil day count, or -1 for today. */
+static int g_exchart_mon  = -1;
+static int g_exchart_span = SPAN_MONTH;
+static long g_exchart_day = -1;
 
 /* EDIT EXERCISE. The one draft in this file with NO "new entry" state, because
  * there is no way to create an exercise record by typing -- the button and its
@@ -74,6 +76,7 @@ int form_ex_action(int action, int ix)
       /* THE PLOT OPENS ON THE CURRENT MONTH, for the same reason. The span
        * is kept. */
       g_exchart_mon = -1;
+      g_exchart_day = -1;
       nav_go(SCR_EXLOG);
    } else if (action == MA_EXLOG_BACK) {
       nav_back();
@@ -96,13 +99,27 @@ int form_ex_action(int action, int ix)
        * the permission is refused, which is what is actually happening. */
       else if (!sp.steps_on)
          steps_request_perm();
-   } else if (action == MA_EXCHART_MON || action == MA_EXCHART_SPAN) {
+   } else if (action == MA_EXCHART_MON || action == MA_EXCHART_SPAN ||
+              action == MA_EXCHART_DAY) {
       /* THE DESTINATION IS IN THE HIT, as the pager's is: the renderer knows
        * where the data starts and ends (span_nav_row). */
       if (action == MA_EXCHART_MON && ix >= 0)
          g_exchart_mon = ix;
-      if (action == MA_EXCHART_SPAN && (ix == 0 || ix == 1))
-         g_exchart_year = ix;
+      if (action == MA_EXCHART_DAY && ix > 0) {
+         g_exchart_day  = ix;
+         g_exchart_span = SPAN_DAY;
+      }
+      if (action == MA_EXCHART_SPAN && (ix == SPAN_MONTH || ix == SPAN_YEAR)) {
+         /* OUT OF A DAY INTO ITS MONTH (or that month's year). */
+         if (g_exchart_span == SPAN_DAY && g_exchart_day > 0) {
+            long y  = 0;
+            long mo = 0;
+            long d  = 0;
+            civil_ymd(g_exchart_day, &y, &mo, &d);
+            g_exchart_mon = (int)((y * 12) + mo - 1);
+         }
+         g_exchart_span = ix;
+      }
       /* THE PICKED DAY IS DROPPED WITH THE SPAN. Its index counts days from
        * the left edge of the old window, so keeping it would move the readout
        * to a different date the moment the span changed. */
@@ -258,5 +275,6 @@ void form_ex_view(struct forms_view *out)
    out->ex_orig      = g_ex.orig;
    out->exlog_page   = g_exlog_page;
    out->exchart_mon  = g_exchart_mon;
-   out->exchart_year = g_exchart_year;
+   out->exchart_span = g_exchart_span;
+   out->exchart_day  = g_exchart_day;
 }

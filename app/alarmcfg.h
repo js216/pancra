@@ -24,4 +24,11 @@ int alarm_set_thresholds(int alarm_low, int alarm_high, int nudge_low,
 
 enum load_result alarm_load(void);
 
+/* THE THRESHOLDS' HISTORY, alarms.csv: one row per saved change, each holding
+ * all four thresholds from then on. alarm_hist_start writes the first row --
+ * what is armed now -- when the file does not exist yet; call it once the
+ * thresholds are loaded. */
+const char *alarm_hist_path(void);
+void alarm_hist_start(void);
+
 #endif

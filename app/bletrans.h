@@ -87,6 +87,20 @@ void dexble_beep(void); /* one short NEW DATAPOINT beep */
 /* One NEW DATAPOINT chirp, pitch-bent by `st10` tenths of a semitone
  * (chirp_semitone10); 0 is the beep's own pitch. */
 void dexble_chirp(int st10);
+
+/* WHAT ELSE ON THE PHONE SILENCES THE ALARM, as bits (Alarm.java's BLOCK_*,
+ * the same list): the alarm volume at zero or muted, Do Not Disturb letting no
+ * alarm through, and Do Not Disturb on with rules that could not be read.
+ * Polled once a second on the main thread; the poll's last answer is read
+ * without asking Android again. Read and shown, never changed. */
+enum alarm_block {
+   AB_VOLUME    = 1,
+   AB_DND       = 2,
+   AB_DND_MAYBE = 4,
+};
+
+void dexble_alarm_block_poll(void);
+int dexble_alarm_block(void);
 /* One NEW DATAPOINT message in MORSE mode. `elems` is the element string
  * morse_encode produced: '.' a dit, '-' a dah, ' ' a character gap. */
 void dexble_morse(const char *elems);

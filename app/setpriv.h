@@ -106,6 +106,7 @@ void set_render_remote(struct save_job *j);
  * and nothing outside these files sees them. */
 extern char g_info_path[256];
 extern char g_alarm_path[256];
+extern char g_alarm_hist_path[256]; /* alarms.csv, the thresholds' history */
 extern char g_settings_path[256];
 extern char g_code_path[256];
 extern char g_remote_path[256];

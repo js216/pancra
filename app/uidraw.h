@@ -290,6 +290,23 @@ int thresh_row(struct ANativeWindow_Buffer *fb, const struct screen *m,
 /* Is this threshold at the end of its range, where it switches the alarm
  * off? `ishigh` picks which end. */
 int thresh_off(int mgdl, int ishigh);
+
+/* WHY THE LOW ALARM MAY NOT BE HEARD, the first cause found: its sound
+ * switched off, the low threshold under 70 mg/dL, the phone's alarm volume
+ * at zero or muted, or Do Not Disturb silencing alarms (or on, with rules
+ * that could not be read). AOFF_NONE when it will sound. */
+enum alarm_off_why {
+   AOFF_NONE,
+   AOFF_SOUND,
+   AOFF_LOW,
+   AOFF_VOLUME,
+   AOFF_DND,
+   AOFF_DND_MAYBE,
+};
+enum alarm_off_why alarm_off(const struct screen *m);
+/* What is wrong and how to put it right, in one line of the ALARM submenu;
+ * "" for AOFF_NONE. `units` picks the threshold's unit. */
+const char *alarm_off_text(enum alarm_off_why why, int units);
 const char *ui_bucket_label(int b);
 /* One "NAME   <big value>" row; the right half -- the value's side -- is
  * the target. Returns the y below the row. */
@@ -315,19 +332,30 @@ int ui_month_of_day(long day);
 void span_nav_of(struct span_nav *n, int stored, int span, int cur, int first,
                  int last);
 
+/* THE DAY SPAN: `isday` set beforehand says it is the one shown. Resolves a
+ * stored day (-1 = today) against today and the data's first and last days
+ * (-1 = no data), clamped so the day still holds data, and puts `mon` on the
+ * day's month. Civil day counts throughout. */
+void span_nav_day(struct span_nav *n, long stored, long today, long first,
+                  long last);
+
 /* The span's first day as a civil day count into *day0, and its length in
- * days. */
+ * days (1 for the day span). */
 long span_nav_days(const struct span_nav *n, long *day0);
 
-/* "DEC 2026", "OCT-DEC 2026" for three months, or "2026" for a year. */
+/* "DEC 2026", "OCT-DEC 2026" for three months, "2026" for a year, or
+ * "2026-12-02" for a day. */
 void span_nav_name(const struct span_nav *n, char *out, int cap);
 
 /* |< -M MONTH YEAR +M >| (-Y and +Y on a year), y to y + bh, with a 3M
- * button between MONTH and YEAR when `with_3m`. Each target carries its
- * destination: `code_mon` with the month to show, `code_span` with an enum
- * span_kind. A button with nowhere to go is dim and takes no tap. */
+ * button between MONTH and YEAR when `with_3m`, and a DAY button before
+ * MONTH when `code_day` is not 0 (-D and +D on a day). Each target carries
+ * its destination: `code_mon` with the month to show, `code_span` with an
+ * enum span_kind, `code_day` with the civil day to show. A button with
+ * nowhere to go is dim and takes no tap. */
 void span_nav_row(struct ANativeWindow_Buffer *fb, struct hits *h,
                   const struct span_nav *n, int x, int rx, int y, int bh,
-                  int sc, int code_mon, int code_span, int with_3m);
+                  int sc, int code_mon, int code_span, int with_3m,
+                  int code_day);
 
 #endif

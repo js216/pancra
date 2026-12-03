@@ -327,7 +327,7 @@ void render_gluhist(struct ANativeWindow_Buffer *fb, const struct screen *m,
 
    /* THE SPAN'S BUTTONS, the FOOD and EXERCISE LOGS' own row, with 3M. */
    span_nav_row(fb, h, &m->gh.nav, x, rx, y, bh, sc, MA_GLUHIST_MON,
-                MA_GLUHIST_SPAN, 1);
+                MA_GLUHIST_SPAN, 1, 0);
    y += bh + (4 * sc);
 
    /* THE READOUT ROW right above the plot: while a finger scrubs the plot it

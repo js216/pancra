@@ -319,6 +319,16 @@ void render_alarm(struct ANativeWindow_Buffer *fb, const struct screen *m,
    draw_str(px, fb, x, y, tsc, "ALARM", UI_TEXT);
    draw_str(px, fb, rx - (6 * tsc), y, tsc, "X", UI_TEXT);
    add_hit_ix(h, ui_rect(0, y - (3 * sc), fb->width, 2 * lh), MA_ALARM_BACK, 0);
+   /* WHY THE LOW ALARM MAY NOT BE HEARD, and how to put it right, in the
+    * alarm's red on the line above the ALARM section: the main screen's
+    * flashing OFF opens this screen, and this is the answer it is opened
+    * for. In the gap the title leaves, so no row below it moves. */
+   {
+      const enum alarm_off_why why = alarm_off(m);
+      if (why != AOFF_NONE)
+         draw_str(px, fb, x, y + (2 * lh) - (2 * sc), sc,
+                  alarm_off_text(why, m->prefs.units), UI_ALERT);
+   }
    y += 3 * lh;
 
    /* TWO SECTIONS, and the order is the point.
@@ -728,8 +738,10 @@ void render_remote(struct ANativeWindow_Buffer *fb, const struct screen *m,
 /* ---- per-sensor screen: attributes above, actions below ---- */
 
 /* THE MAIN SCREEN'S NINE BUTTONS, in the order they are drawn, three to a
- * row: the five that record something, then the four that open a log of what
- * was recorded. `code` is the touch code a tap dispatches.
+ * row. A row is one subject -- food, then exercise, then weight -- with the
+ * thing that records it and then its log, and the right-hand column is
+ * insulin: fast, slow, and the log of both. `code` is the touch code a tap
+ * dispatches.
  *
  * TWO NAMES EACH: the one to draw where it fits, and a shorter one for a
  * button too narrow for it. Each entry states both rather than deriving one,
@@ -743,19 +755,19 @@ static const struct {
    const char *name;  /* where it fits */
    const char *brief; /* where it does not */
 } ui_sc_tab[] = {
+    {MA_FOOD_OPEN,    "FOOD",         "FOOD"    },
+    {MA_FOODLOG_OPEN, "FOOD LOG",     "FOOD LOG"},
     {MA_INS_FAST,     "FAST INS",     "FAST"    },
+    /* The odd one: every other recording button opens a form and is
+     * finished when that form is confirmed, while this one records by being
+     * LEFT ALONE. Its level, colour and countdown are not a label -- see
+     * ui_exercise_button, which the main screen draws it with. */
+    {MA_EXERCISE,     "EXERCISE",     "EXER"    },
+    {MA_EXLOG_OPEN,   "EXERCISE LOG", "EX LOG"  },
     {MA_INS_SLOW,     "SLOW INS",     "SLOW"    },
     {MA_WT_OPEN,      "WEIGHT",       "WEIGHT"  },
-    {MA_FOOD_OPEN,    "FOOD",         "FOOD"    },
-    /* The odd one: every button above opens a form and is finished when that
-     * form is confirmed, while this one records by being LEFT ALONE. Its
-     * level, colour and countdown are not a label -- see ui_exercise_button,
-     * which the main screen draws it with. */
-    {MA_EXERCISE,     "EXERCISE",     "EXER"    },
-    {MA_INSLOG_OPEN,  "INSULIN LOG",  "INS LOG" },
     {MA_WTLOG_OPEN,   "WEIGHT LOG",   "WT LOG"  },
-    {MA_FOODLOG_OPEN, "FOOD LOG",     "FOOD LOG"},
-    {MA_EXLOG_OPEN,   "EXERCISE LOG", "EX LOG"  },
+    {MA_INSLOG_OPEN,  "INSULIN LOG",  "INS LOG" },
 };
 
 #define UI_SC_N ((int)(sizeof ui_sc_tab / sizeof ui_sc_tab[0]))

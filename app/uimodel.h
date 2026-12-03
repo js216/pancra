@@ -310,6 +310,7 @@ enum span_kind {
    SPAN_MONTH = 0, /* the month shown */
    SPAN_YEAR  = 1, /* the whole year it is in */
    SPAN_3M    = 2, /* it and the two months before it */
+   SPAN_DAY   = 3, /* one calendar day, `day` */
 };
 
 struct span_nav {
@@ -321,6 +322,11 @@ struct span_nav {
    /* The newest data's month up to now: where >| goes, and the furthest a
     * step forward may take the window and still leave data on it. */
    int last;
+   /* THE DAY SPAN, as civil day counts: whether it is shown, the day, and
+    * today and the data's first and last days, which bound it as the months
+    * bound the others. */
+   int isday;
+   long day, cur_day, first_day, last_day;
 };
 
 /* THE AMBULATORY GLUCOSE PROFILE's resolution: half-hour bins of local time
@@ -539,8 +545,10 @@ struct ui_foodview {
     * is how the table and the button come to disagree. */
    int exlog_act;
    /* THE EXERCISE LOG PLOT's month (year * 12 + month - 1, local; -1 = the
-    * current one) and 1 when it shows that month's whole year. */
-   int exchart_mon, exchart_year;
+    * current one), the enum span_kind around it, and the day the day span
+    * shows (a civil day count; -1 = today). */
+   int exchart_mon, exchart_span;
+   long exchart_day;
    /* STEP COUNT: the switch, whether the counter is actually answering, and
     * the log tail. The steps are drawn on the EXERCISE LOG's plot, over the
     * same span, so there is no separate span to carry here. */
@@ -615,6 +623,9 @@ struct screen {
     * the finger lifts. What it indexes is that screen's own plot -- a day for
     * the exercise and insulin logs, a sample for the weight trend. */
    int log_scrub;
+   /* What else on the phone silences the alarm: enum alarm_block bits
+    * (bletrans.h), from the once-a-second poll. */
+   int alarm_block;
    long now;    /* realtime_s() at frame time */
    long tz_off; /* local timezone offset (seconds) */
    /* The offset in force at instant `t`, which fmt_date, fmt_date_md, the

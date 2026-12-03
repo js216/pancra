@@ -4,6 +4,7 @@
 
 #include "uidraw.h"
 #include "alarmlogic.h" /* AL_ENTRY_MAX: the ceiling a threshold row shows */
+#include "bletrans.h"   /* AB_*: what the phone does to the alarm sound */
 #include "civil.h"      /* civil_ymd: ONE days-to-civil conversion */
 #include "colors.h"
 #include "exercise.h" /* EX_MAX_LEVEL: the button draws its own level */
@@ -1202,17 +1203,15 @@ int thresh_row(struct ANativeWindow_Buffer *fb, const struct screen *m,
     * next to four numbers that need none. What is worth knowing at a glance
     * is whether this row will make a noise at all, and that is one word.
     *
-    * ALARM when the alarm itself will sound. NUDGE when it will not but the
-    * nudge still will -- the row can still speak, just not for the band it is
-    * named after. SILENT when neither will, which is the state worth being
-    * able to see from across a room. Vibration, the disconnect alarm and the
-    * new-datapoint beep have their own rows in the ALARM submenu, which this
-    * word opens. */
-   const char *name = "SILENT";
-   if (m->prefs.sound_on)
-      name = "ALARM";
-   else if (m->prefs.nudge_sound)
-      name = "NUDGE";
+    * ALARM when a low will be sounded. OFF, FLASHING, when it may not be:
+    * the alarm's sound switched off, the low alarm set under the bottom of
+    * the standard range, or the phone itself silencing alarms (alarm_off).
+    * Switching the alarm off is the user's right, and not knowing it is off
+    * is the danger, so the word alternates red on black and white on red
+    * every second until it is put right. It opens the ALARM submenu, whose
+    * top line says what is wrong and how to restore it. */
+   const int off    = alarm_off(m) != AOFF_NONE;
+   const char *name = off ? "OFF" : "ALARM";
 
    /* THE NUMBER FIELD IS SIZED BY THE UNIT, NOT BY THE VALUES IN IT.
     *
@@ -1277,7 +1276,13 @@ int thresh_row(struct ANativeWindow_Buffer *fb, const struct screen *m,
     * threshold's keypad. All five are DISJOINT: the pressed highlight lights
     * the armed control's whole rectangle, so one must not contain another's
     * pixels. */
-   draw_str(px, fb, ax, y, sc, name, gy);
+   if (off && (m->now & 1)) {
+      fill_rect(px, fb, ax - (cwid / 2), y - (2 * sc), namew + cwid,
+                (7 * sc) + (4 * sc), UI_ALERT);
+      draw_str(px, fb, ax, y, sc, name, UI_TEXT);
+   } else {
+      draw_str(px, fb, ax, y, sc, name, off ? UI_ALERT : gy);
+   }
    add_hit_ix(h, ui_rect(0, al_y, ax + namew + (g / 2), al_h), MA_ALARM_OPEN,
               0);
    ax += namew + g;
@@ -1546,6 +1551,41 @@ uint32_t glu_color(int g)
    return UI_GLU_HIGH;   /* above 180           */
 }
 
+/* THE LOWEST LOW ALARM THAT STILL GUARDS AGAINST A HYPO: 70 mg/dL, 3.9
+ * mmol/L, the bottom of the standard range. Below it the alarm waits until a
+ * low is already well under way. */
+#define ALARM_LOW_FLOOR 70
+
+enum alarm_off_why alarm_off(const struct screen *m)
+{
+   if (!m->prefs.sound_on)
+      return AOFF_SOUND;
+   if (m->prefs.alarm_low < ALARM_LOW_FLOOR)
+      return AOFF_LOW;
+   if (m->alarm_block & AB_VOLUME)
+      return AOFF_VOLUME;
+   if (m->alarm_block & AB_DND)
+      return AOFF_DND;
+   if (m->alarm_block & AB_DND_MAYBE)
+      return AOFF_DND_MAYBE;
+   return AOFF_NONE;
+}
+
+const char *alarm_off_text(enum alarm_off_why why, int units)
+{
+   switch (why) {
+      case AOFF_SOUND: return "SOUND IS OFF: TURN SOUND ON";
+      case AOFF_LOW:
+         return units ? "LOW UNDER 3.9: SET 3.9 OR MORE"
+                      : "LOW UNDER 70: SET 70 OR MORE";
+      case AOFF_VOLUME: return "PHONE ALARM VOLUME IS 0: RAISE";
+      case AOFF_DND: return "DO NOT DISTURB MUTES ALARMS";
+      case AOFF_DND_MAYBE: return "DO NOT DISTURB MAY MUTE ALARMS";
+      case AOFF_NONE: break;
+   }
+   return "";
+}
+
 int thresh_off(int mgdl, int ishigh)
 {
    return ishigh ? (mgdl >= AL_ENTRY_MAX) : (mgdl <= 0);
@@ -1573,6 +1613,8 @@ void span_nav_of(struct span_nav *n, int stored, int span, int cur, int first,
    n->last    = (last >= 0 && last < cur) ? last : cur;
    n->year    = span == SPAN_YEAR;
    n->quarter = span == SPAN_3M;
+   n->isday   = 0;
+   n->day = n->cur_day = n->first_day = n->last_day = 0;
    /* A STORED MONTH MAY RUN PAST THE DATA only as far as a window that still
     * holds some of it: three months ending two after the last data month
     * still start in it. */
@@ -1582,8 +1624,25 @@ void span_nav_of(struct span_nav *n, int stored, int span, int cur, int first,
       n->mon = stored < hi ? stored : hi;
 }
 
+void span_nav_day(struct span_nav *n, long stored, long today, long first,
+                  long last)
+{
+   n->cur_day   = today;
+   n->first_day = (first > 0 && first < today) ? first : today;
+   n->last_day  = (last > 0 && last < today) ? last : today;
+   n->day       = today;
+   if (stored > 0)
+      n->day = stored < n->last_day ? stored : n->last_day;
+   if (n->isday)
+      n->mon = ui_month_of_day(n->day);
+}
+
 long span_nav_days(const struct span_nav *n, long *day0)
 {
+   if (n->isday) {
+      *day0 = n->day;
+      return 1;
+   }
    const long y  = n->mon / 12;
    const long mo = (n->mon % 12) + 1;
    if (n->year) {
@@ -1598,7 +1657,13 @@ long span_nav_days(const struct span_nav *n, long *day0)
 
 void span_nav_name(const struct span_nav *n, char *out, int cap)
 {
-   if (n->year)
+   long yy = 0;
+   long mm = 0;
+   long dd = 0;
+   civil_ymd(n->day, &yy, &mm, &dd);
+   if (n->isday)
+      (void)snprintf(out, (size_t)cap, "%04ld-%02ld-%02ld", yy, mm, dd);
+   else if (n->year)
       (void)snprintf(out, (size_t)cap, "%d", n->mon / 12);
    else if (n->quarter)
       (void)snprintf(out, (size_t)cap, "%s-%s %d",
@@ -1637,19 +1702,26 @@ static void span_button(struct ANativeWindow_Buffer *fb, struct hits *h, int x,
  * step goes only where the window would still hold some data. */
 void span_nav_row(struct ANativeWindow_Buffer *fb, struct hits *h,
                   const struct span_nav *n, int x, int rx, int y, int bh,
-                  int sc, int code_mon, int code_span, int with_3m)
+                  int sc, int code_mon, int code_span, int with_3m,
+                  int code_day)
 {
    const int gap = 2 * sc;
    const int ew  = (5 * FONT_TITLE(sc)) + (4 * sc);
-   const int nm  = with_3m ? 5 : 4; /* the buttons between the two ends */
-   const int mw  = (rx - x - (2 * ew) - ((nm + 1) * gap)) / nm;
+   /* the buttons between the two ends */
+   const int nm = 4 + (with_3m ? 1 : 0) + (code_day ? 1 : 0);
+   const int mw = (rx - x - (2 * ew) - ((nm + 1) * gap)) / nm;
    /* THE FIRST WINDOW: the one that starts in the first data's month. */
    int start = n->first;
    if (n->quarter)
       start = (n->first + 2 > n->cur) ? n->cur : n->first + 2;
    int back = -1;
    int fwd  = -1;
-   if (n->year) {
+   if (n->isday) {
+      if (n->day > n->first_day)
+         back = (int)(n->day - 1);
+      if (n->day < n->last_day)
+         fwd = (int)(n->day + 1);
+   } else if (n->year) {
       if (n->mon / 12 > n->first / 12)
          back = (n->mon - 12 < n->first) ? n->first : n->mon - 12;
       if (n->mon / 12 < n->last / 12)
@@ -1660,19 +1732,48 @@ void span_nav_row(struct ANativeWindow_Buffer *fb, struct hits *h,
       if (n->mon < (n->quarter ? n->last + 2 : n->last))
          fwd = n->mon + 1;
    }
-   const int at_first =
-       n->year ? (n->mon / 12 == n->first / 12) : (n->mon <= start);
-   const int at_last =
-       n->year ? (n->mon / 12 == n->last / 12) : (n->mon == n->last);
-   int bx = x;
+   int at_first = n->mon <= start;
+   int at_last  = n->mon == n->last;
+   if (n->year) {
+      at_first = n->mon / 12 == n->first / 12;
+      at_last  = n->mon / 12 == n->last / 12;
+   } else if (n->isday) {
+      at_first = n->day <= n->first_day;
+      at_last  = n->day >= n->last_day;
+   }
+   /* A DAY'S STEPS GO TO A DAY, everything else to a month. */
+   const int step = n->isday ? code_day : code_mon;
+   const char *bl = n->isday ? "-D" : (n->year ? "-Y" : "-M");
+   const char *fl = n->isday ? "+D" : (n->year ? "+Y" : "+M");
+   int bx         = x;
    span_button(fb, h, bx, y, ew, bh, sc, NULL, icon_pg_first, !at_first, 0,
-               code_mon, start);
+               step, n->isday ? (int)n->first_day : start);
    bx += ew + gap;
-   span_button(fb, h, bx, y, mw, bh, sc, n->year ? "-Y" : "-M", NULL, back >= 0,
-               0, code_mon, back);
+   span_button(fb, h, bx, y, mw, bh, sc, bl, NULL, back >= 0, 0, step, back);
    bx += mw + gap;
+   if (code_day) {
+      /* INTO A DAY OF THE MONTH SHOWN: today when that is this month, else
+       * its last day, and never past the data. */
+      long d0 = 0;
+      long dl = (n->mon == n->cur) ? n->cur_day : 0;
+      if (!dl) {
+         struct span_nav mn = *n;
+         mn.isday           = 0;
+         mn.year            = 0;
+         mn.quarter         = 0;
+         const long len     = span_nav_days(&mn, &d0);
+         dl                 = d0 + len - 1;
+      }
+      if (n->isday)
+         dl = n->day;
+      if (dl > n->last_day)
+         dl = n->last_day;
+      span_button(fb, h, bx, y, mw, bh, sc, "DAY", NULL, 1, n->isday, code_day,
+                  (int)dl);
+      bx += mw + gap;
+   }
    span_button(fb, h, bx, y, mw, bh, sc, "MONTH", NULL, 1,
-               !n->year && !n->quarter, code_span, SPAN_MONTH);
+               !n->year && !n->quarter && !n->isday, code_span, SPAN_MONTH);
    bx += mw + gap;
    if (with_3m) {
       span_button(fb, h, bx, y, mw, bh, sc, "3M", NULL, 1, n->quarter,
@@ -1682,8 +1783,7 @@ void span_nav_row(struct ANativeWindow_Buffer *fb, struct hits *h,
    span_button(fb, h, bx, y, mw, bh, sc, "YEAR", NULL, 1, n->year, code_span,
                SPAN_YEAR);
    bx += mw + gap;
-   span_button(fb, h, bx, y, mw, bh, sc, n->year ? "+Y" : "+M", NULL, fwd >= 0,
-               0, code_mon, fwd);
+   span_button(fb, h, bx, y, mw, bh, sc, fl, NULL, fwd >= 0, 0, step, fwd);
    span_button(fb, h, rx - ew, y, ew, bh, sc, NULL, icon_pg_last, !at_last, 0,
-               code_mon, n->last);
+               step, n->isday ? (int)n->last_day : n->last);
 }

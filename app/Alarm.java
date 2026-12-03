@@ -385,6 +385,58 @@ public final class Alarm {
         nm.createNotificationChannel(c);
     }
 
+    /* ---- WHAT ELSE ON THE PHONE CAN SILENCE THE ALARM ------------------
+     *
+     * The alarm plays on USAGE_ALARM, which the ringer's silent and vibrate
+     * modes leave alone. What still silences it is the alarm volume at zero
+     * or muted, and Do Not Disturb set to total silence or to priority only
+     * with alarms not allowed. Each is READ here and never changed: the
+     * person chose those settings, and an app that overrode them would be
+     * one they could no longer trust. What is found is shown (uidraw.c's
+     * alarm_off), so they can choose again knowing.
+     *
+     * The bits are the C side's AB_* (bletrans.h); the two lists are one list
+     * written twice, so neither may move alone. -1 is "could not ask". */
+    public static final int BLOCK_VOLUME   = 1; /* alarm volume 0, or muted */
+    public static final int BLOCK_DND      = 2; /* DND lets no alarm through */
+    public static final int BLOCK_DND_MAYBE = 4; /* DND on, its rules unreadable */
+
+    public static int blocked(Context ctx) {
+        try {
+            Context app = ctx.getApplicationContext();
+            int r = 0;
+            android.media.AudioManager am =
+                app.getSystemService(android.media.AudioManager.class);
+            if (am != null) {
+                int s = android.media.AudioManager.STREAM_ALARM;
+                if (am.getStreamVolume(s) <= 0 || am.isStreamMute(s))
+                    r |= BLOCK_VOLUME;
+            }
+            NotificationManager nm = app.getSystemService(NotificationManager.class);
+            if (nm != null) {
+                int f = nm.getCurrentInterruptionFilter();
+                if (f == NotificationManager.INTERRUPTION_FILTER_NONE) {
+                    r |= BLOCK_DND;
+                } else if (f == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+                    try {
+                        NotificationManager.Policy p = nm.getNotificationPolicy();
+                        if (p == null)
+                            r |= BLOCK_DND_MAYBE;
+                        else if ((p.priorityCategories
+                                  & NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS) == 0)
+                            r |= BLOCK_DND;
+                    } catch (SecurityException se) {
+                        r |= BLOCK_DND_MAYBE;
+                    }
+                }
+            }
+            return r;
+        } catch (Throwable t) {
+            Log.i("pancra", "alarm blocked: " + t);
+            return -1;
+        }
+    }
+
     /* ---- THE ALARM KINDS: ONE PROTOCOL, NAMED ON BOTH SIDES -----------
      *
      * These numbers come from C (alarm_java_kind, app/alarmlogic.h) and mean

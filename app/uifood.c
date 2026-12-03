@@ -663,7 +663,7 @@ void render_foodlog(struct ANativeWindow_Buffer *fb, const struct screen *m,
    food_chart_of(m, &fc);
    const int bh = 20 * sc;
    span_nav_row(fb, h, &fc.nav, x, rx, y, bh, sc, MA_FOODCHART_MON,
-                MA_FOODCHART_SPAN, 0);
+                MA_FOODCHART_SPAN, 0, 0);
    y += bh + (6 * sc);
    food_chart_row(px, fb, &fc, x, rx, y, sc, m->log_scrub);
    y += 7 * sc + (5 * sc);

@@ -864,6 +864,7 @@ static int on_timer(int fd, int events, void *data)
    }
    pancra_link_watchdog();
    pancra_clock_watch();
+   dexble_alarm_block_poll(); /* what the phone does to the alarm's sound */
    pairing_tick();
    /* Same atomic test-and-clear the service path uses: whichever consumer
     * wins renders it, and the other does not double-render. */
@@ -1476,6 +1477,7 @@ static void init_data(struct ANativeActivity *activity, JNIEnv *env)
       lr = load_worse(lr, stat_load(store_path()));
       lr = load_worse(lr, info_load());
       lr = load_worse(lr, alarm_load());
+      alarm_hist_start(); /* the history's first row: what is armed now */
       /* The paired identity survives a restart; without this the first sync
        * after every launch would be unsigned and refused.
        *

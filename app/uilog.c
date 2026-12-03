@@ -1731,13 +1731,83 @@ void ex_span_of(const struct screen *m, struct span_nav *nav)
    }
    if (t1 > 0)
       last = ui_month_of_day(ex_civil_day(m, t1));
-   span_nav_of(nav, m->food.exchart_mon, m->food.exchart_year,
-               ui_month_of_day(ex_civil_day(m, m->now)), first, last);
+   const long today = ex_civil_day(m, m->now);
+   span_nav_of(nav, m->food.exchart_mon, m->food.exchart_span,
+               ui_month_of_day(today), first, last);
+   nav->isday = m->food.exchart_span == SPAN_DAY;
+   span_nav_day(nav, m->food.exchart_day, today,
+                t0 > 0 ? ex_civil_day(m, t0) : -1,
+                t1 > 0 ? ex_civil_day(m, t1) : -1);
+}
+
+/* THE DAY SPAN'S POINTS: the day cut into its hours, from its own local
+ * midnight (23 or 25 of them on a day the clocks change), each hour holding
+ * the minutes exercised in it and the steps counted in it, up to the hour now
+ * running. Laid out as the day tabs are -- series 0 in the first half, series
+ * 1 in the second -- so everything that reads the array reads this too. */
+static int ex_hour_points(const struct screen *m, long day, struct log_pt *out,
+                          int cap, long *from, long *to)
+{
+   const long start = ex_day_start(m, day);
+   const long end   = ex_day_start(m, day + 1);
+   if (from)
+      *from = start;
+   if (to)
+      *to = end;
+   long n = (end - start) / 3600;
+   if (m->now < end)
+      n = ((m->now - start) / 3600) + 1;
+   if (n > cap / 2)
+      n = cap / 2;
+   if (n < 1)
+      return 0;
+   for (long i = 0; i < n; i++) {
+      out[i].t          = start + (i * 3600);
+      out[i].v          = 0;
+      out[i].series     = 0;
+      out[i].ix         = -1;
+      out[n + i].t      = out[i].t;
+      out[n + i].v      = 0;
+      out[n + i].series = 1;
+      out[n + i].ix     = -1;
+   }
+   const long lim = start + (n * 3600);
+   /* THE MINUTES OF A SESSION, hour by hour: the part of it inside each hour,
+    * to the minute, so an hour's figure never exceeds 60 and a session that
+    * crosses the hour is shared between the two. */
+   for (int i = 0; i < m->food.nexlog; i++) {
+      const long secs = ex_secs_of(m, i);
+      if (secs <= 0)
+         continue;
+      long a = m->food.exlog[i].t;
+      long b = a + secs;
+      if (b <= start || a >= lim)
+         continue;
+      if (a < start)
+         a = start;
+      if (b > lim)
+         b = lim;
+      for (long k = (a - start) / 3600; k < n && start + (k * 3600) < b; k++) {
+         const long h0 = start + (k * 3600);
+         const long s0 = a > h0 ? a : h0;
+         const long s1 = b < h0 + 3600 ? b : h0 + 3600;
+         if (s1 > s0)
+            out[k].v += (s1 / 60) - (s0 / 60);
+      }
+   }
+   for (int i = 0; i < m->food.nsteps; i++) {
+      const long t = m->food.steps[i].t;
+      if (t >= start && t < lim)
+         out[n + ((t - start) / 3600)].v += m->food.steps[i].n;
+   }
+   return (int)(2 * n);
 }
 
 int ex_points(const struct screen *m, const struct span_nav *nav,
               struct log_pt *out, int cap, long *from, long *to)
 {
+   if (nav->isday)
+      return ex_hour_points(m, nav->day, out, cap, from, to);
    /* HALF THE ARRAY EACH. Two series live in one array, so the day count is
     * bounded by half the capacity rather than all of it. */
    const int half = cap / 2;
@@ -1906,7 +1976,8 @@ static int ex_py(long v, long hi, int py0, int ph, int pad_t, int pad_b)
 
 void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
                 const struct log_pt *p, int n, long from, long to, int px0,
-                int py0, int pw, int ph, int sc, long tz_off, int hilite)
+                int py0, int pw, int ph, int sc, long tz_off, int hilite,
+                int hours)
 {
    struct log_win w;
    log_window(p, n, from, to, &w);
@@ -1920,7 +1991,9 @@ void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
    int pad_t     = 0;
    int pad_b     = 0;
    log_pads(ph, sc, &pad_t, &pad_b);
-   log_chrome(px, fb, &w, px0, py0, pw, ph, sc, tz_off, pad, pad_t, pad_b, 0);
+   /* A DAY OF HOURS IS CUT AT EVERY SIXTH, on round local hours. */
+   log_chrome(px, fb, &w, px0, py0, pw, ph, sc, tz_off, pad, pad_t, pad_b,
+              hours ? 6L * 3600 : 0);
 
    /* EACH SERIES GETS ITS OWN CEILING. Minutes of exercise and thousands of
     * steps on one scale is not a comparison -- it is the step curve with a
@@ -1938,8 +2011,10 @@ void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
          hi[sx] = p[i].v;
    }
    static const uint32_t excol[2] = {UI_EX_MOD, UI_MUTED};
-   /* The days, dim under their running average. */
-   static const uint32_t daycol[2] = {UI_EX_DIM, UI_STEPS_DIM};
+   /* The days, dim under their running average; a day's hours, which have
+    * none, in the series' own colours. */
+   static const uint32_t dimcol[2] = {UI_EX_DIM, UI_STEPS_DIM};
+   const uint32_t *daycol          = hours ? excol : dimcol;
 
    /* THE AXIS BOUNDS, each against the side it belongs to. The right-hand
     * labels are pushed back by their own width so they end on the margin
@@ -2018,12 +2093,12 @@ void exlog_plot(uint32_t *px, const struct ANativeWindow_Buffer *fb,
       }
    }
 
-   /* THE RUNNING AVERAGES, OVER the daily points: each
+   /* THE RUNNING AVERAGES, on every span but a day, OVER the daily points: each
     * series' own bright colour in a heavier line, with the days themselves
     * in a darker shade of it, so the trend is what the eye follows and every
     * day still shows through. Series 0 fills the first half of the array and
     * series 1 the second (ex_points). */
-   {
+   if (!hours) {
       const int half = n / 2;
       for (int sx = 0; sx < 2; sx++) {
          const int i0 = sx ? half : 0;
