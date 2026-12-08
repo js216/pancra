@@ -960,7 +960,11 @@ void ui_glu_scrub_row(struct ANativeWindow_Buffer *fb, const struct screen *m,
        * what the next field says once -- and they are two of the six
        * columns the value field gets, which every other reading on the
        * plot then has to be padded out to. */
-      long mins = m->plot.hist[m->plot.scrub].src / 60;
+      /* Whole clock minutes between the start and the stop, as the
+       * EXERCISE LOG's MIN column counts them, so the two agree. */
+      const long et = m->plot.hist[m->plot.scrub].t;
+      const long ed = m->plot.hist[m->plot.scrub].src;
+      long mins     = (ed > 0) ? ((et + ed) / 60) - (et / 60) : 0;
       if (mins <= 0)
          (void)snprintf(gv, sizeof gv, "--");
       else if (mins > 9999)

@@ -75,13 +75,15 @@ static long *form_instant_of(enum keypad_mode m)
 /* EDIT EXERCISE's START MOVES THE WHOLE SESSION: after `tp` moved from
  * `old_t`, the stop follows it and MINUTES reads what it read before. The
  * minutes are the whole minutes between START and STOP as the form draws
- * them (uiex.c), so they are kept as that count, from the new start's
- * minute; a session inside one minute keeps its seconds. Any other form's
- * instant has no duration and is left alone. */
+ * them (uiex.c). A duration of whole minutes -- one typed into MINUTES --
+ * moves unchanged, and reads the same count from any start. Any other
+ * length is kept as that count, from the new start's minute; a session
+ * inside one minute keeps its seconds. Any other form's instant has no
+ * duration and is left alone. */
 static void ex_follow_start(const long *tp, long old_t)
 {
    long *dur = form_ex_duration();
-   if (!tp || tp != form_ex_instant() || !dur || *dur <= 0)
+   if (!tp || tp != form_ex_instant() || !dur || *dur <= 0 || *dur % 60 == 0)
       return;
    long mins = ((old_t + *dur) / 60) - (old_t / 60);
    if (mins > 0)
@@ -750,10 +752,9 @@ int kp_commit_number(void)
           * AT LEAST ONE MINUTE: 0 is the log's own "how long is not known",
           * and a typed duration is a known one.
           *
-          * COUNTED FROM THE START'S WHOLE MINUTE, the one the form shows, so
-          * the stop lands on the minute START + MINUTES reads; a start the
-          * button wrote carries seconds, and the duration stored runs from
-          * the start itself. */
+          * EXACTLY THAT MANY MINUTES: the stop is the start plus the number
+          * typed, seconds and all, so the duration stored is what was typed
+          * and every screen that reads it back shows the same number. */
          long *dur = form_ex_duration();
          if (!dur) {
             (void)snprintf(g_kp.err, sizeof g_kp.err, "NO ENTRY OPEN");
@@ -768,7 +769,7 @@ int kp_commit_number(void)
             shell_ui_dirty();
             return COMMIT_STAY;
          }
-         *dur     = (v * 60) - (*tp % 60);
+         *dur     = v * 60;
          g_kp.len = 0;
          keypad_close();
       }
