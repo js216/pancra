@@ -26,6 +26,7 @@
 #include "calib.h"
 #include "clock.h"
 #include "crashlog.h"
+#include "device.h" /* device_retire_ended: the tick retires ended sensors */
 #include "devinfo.h"
 #include "devtag.h" /* a log may not carry an address; see there */
 #include "dexdriver.h"
@@ -863,6 +864,7 @@ static int on_timer(int fd, int events, void *data)
       }
    }
    pancra_link_watchdog();
+   device_retire_ended(); /* a sensor whose session ended, 15 days on */
    pancra_clock_watch();
    dexble_alarm_block_poll(); /* what the phone does to the alarm's sound */
    pairing_tick();

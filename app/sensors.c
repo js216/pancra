@@ -499,6 +499,67 @@ static void by_mac_sort(struct view_node *nd)
    }
 }
 
+/* THE RETIRED GROUP, NEWEST FIRST: rows [base, base + n) of the view being
+ * built, ordered by when each device was paired, latest at the top, so the
+ * sensor that just ended heads OLD DEVICES. Ties, and slots with no
+ * provenance (paired reads 0), fall back to the higher id first; ids are
+ * minted in increasing order, so that too is newest first. The key is total,
+ * so the order does not depend on the sort's handling of equals.
+ *
+ * HEAPSORT, for the same reason as the address index below: this runs under
+ * reg_lk and the registry holds thousands of devices at capacity. The three
+ * parallel arrays move together. */
+static int old_newer(const struct view_node *nd, int a, int b)
+{
+   const long pa = nd->w_have[a] ? nd->w_rec[a].paired : 0;
+   const long pb = nd->w_have[b] ? nd->w_rec[b].paired : 0;
+   if (pa != pb)
+      return pa > pb;
+   return nd->w_slot[a].id > nd->w_slot[b].id;
+}
+
+static void old_swap(struct view_node *nd, int a, int b)
+{
+   struct sensor_slot s = nd->w_slot[a];
+   nd->w_slot[a]        = nd->w_slot[b];
+   nd->w_slot[b]        = s;
+   struct sensor_rec r  = nd->w_rec[a];
+   nd->w_rec[a]         = nd->w_rec[b];
+   nd->w_rec[b]         = r;
+   int h                = nd->w_have[a];
+   nd->w_have[a]        = nd->w_have[b];
+   nd->w_have[b]        = h;
+}
+
+/* A min-heap on "newer": the root is the OLDEST row, which each pass moves
+ * to the end, leaving the newest at the front. */
+static void old_sift(struct view_node *nd, int base, int root, int n)
+{
+   for (;;) {
+      int least = root;
+      int l     = (2 * root) + 1;
+      int r     = l + 1;
+      if (l < n && old_newer(nd, base + least, base + l))
+         least = l;
+      if (r < n && old_newer(nd, base + least, base + r))
+         least = r;
+      if (least == root)
+         return;
+      old_swap(nd, base + root, base + least);
+      root = least;
+   }
+}
+
+static void old_sort(struct view_node *nd, int base, int n)
+{
+   for (int i = (n / 2) - 1; i >= 0; i--)
+      old_sift(nd, base, i, n);
+   for (int end = n - 1; end > 0; end--) {
+      old_swap(nd, base, base + end);
+      old_sift(nd, base, 0, end);
+   }
+}
+
 /* Build the current table into `out`. Caller holds reg_lk. */
 /* ONE ALLOCATION FOR THE NODE AND ITS `n` ROWS, laid out back to back.
  *
@@ -560,9 +621,9 @@ static void view_fill_locked(struct view_node *nd, int cap)
    int lim                 = g_nslot < cap ? g_nslot : cap;
    int n                   = 0;
    /* TWO PASSES, live then retired, so the live ones occupy a prefix a caller
-    * can stop at. Within each group the registry's own order is kept: the
-    * device list is drawn in it, and shuffling rows under the user because a
-    * sensor was retired is a worse cost than the walk this saves. */
+    * can stop at. The live group keeps the registry's own order: the device
+    * list is drawn in it. The retired group is sorted newest first (old_sort),
+    * the order OLD DEVICES lists it in. */
    for (int pass = 0; pass < 2; pass++) {
       for (int i = 0; i < lim && n < cap; i++) {
          if ((pass == 0) == (g_slot[i].old != 0))
@@ -577,6 +638,7 @@ static void view_fill_locked(struct view_node *nd, int cap)
          out->n_live = n;
    }
    out->n = n;
+   old_sort(nd, out->n_live, n - out->n_live);
    /* THE ADDRESS INDEX: collect, then sort.
     *
     * HEAPSORT AND NOT INSERTION, and the reason is the capacity. Insertion is
@@ -1310,7 +1372,7 @@ int sensor_revive(int id)
 /* Column header for sensors.csv, so an exported registry is self-describing.
  * A leading-'#' line parses to id 0 and is dropped by srec_parse_line. */
 static const char g_sensors_hdr[] =
-    "# id,type,mac,serial,model,fw,activation_time,paired_time\n";
+    "# id,type,mac,serial,model,fw,activation_time,paired_time,bt_name\n";
 
 /* Provenance rows are appended in id order, so reading only the tail still
  * yields the highest id -- which is all minting needs. */
@@ -1395,6 +1457,18 @@ static int srec_parse_line(char *p, char *e)
       c.p++;
    if (!csv_at_end(&c) && *c.p != ',')
       return -1;
+   /* THE NINTH FIELD, the advertised name, OPTIONAL: rows written before it
+    * existed end at paired_time and read as "no name known". Whatever
+    * follows it is a newer schema's, by the same rule as above. */
+   if (!csv_at_end(&c)) {
+      (void)csv_sep(&c);
+      csv_str(&c, r.btname, (int)sizeof r.btname);
+      int bl = 0;
+      while (r.btname[bl])
+         bl++;
+      if (bl > 0 && r.btname[bl - 1] == '\r')
+         r.btname[bl - 1] = 0; /* the line ending, as above */
+   }
    /* SPELLED OUT AGAINST CSV_FIELD_OK, not tested for truth. As four ints
     * non-zero would mean good; this is an enum whose OK member is ZERO, so
     * `!idok` reads as "this field was fine" and rejects exactly the rows it
@@ -2098,9 +2172,9 @@ static int slots_write(const char *all, int used)
 static int srec_append_row(const struct sensor_rec *r)
 {
    char b[192];
-   int n = snprintf(b, sizeof b, "%d,%d,%s,%s,%s,%s,%ld,%ld\n", r->id, r->type,
-                    r->identity, r->serial, r->model, r->fw, r->activation,
-                    r->paired);
+   int n = snprintf(b, sizeof b, "%d,%d,%s,%s,%s,%s,%ld,%ld,%s\n", r->id,
+                    r->type, r->identity, r->serial, r->model, r->fw,
+                    r->activation, r->paired, r->btname);
    n     = clampn(n, sizeof b);
    /* ONE OPERATION, header included and the first row atomic with it: see
     * log_append. This file is the one where a lost or spliced row is worst --
@@ -2377,6 +2451,56 @@ int sensor_complete(int id, const char *serial, const char *model,
        * the attributes it completes -- model, firmware, serial, activation --
        * are exactly what the per-device screen and the wear budget read. An
        * unpublished completion leaves both showing the guess for ever. */
+      view_publish_locked();
+   }
+   reg_write_abort(); /* releases both; nothing further to write */
+   return again ? 1 : 0;
+}
+
+/* A NAME FIT FOR A CSV FIELD: printable ASCII with no separator, quote or
+ * space, and short enough for sensor_rec.btname whole. It arrives over the
+ * air from any device in range, so anything else is refused rather than
+ * escaped or cut -- this file has no quoting. */
+static int btname_ok(const char *s)
+{
+   const int cap = (int)sizeof(((struct sensor_rec *)0)->btname);
+   if (!s || !s[0])
+      return 0;
+   for (int i = 0; s[i]; i++) {
+      unsigned char ch = (unsigned char)s[i];
+      if (i >= cap - 1 || ch <= ' ' || ch > '~' || ch == ',' || ch == '"')
+         return 0;
+   }
+   return 1;
+}
+
+int sensor_set_btname(int id, const char *name)
+{
+   if (!btname_ok(name))
+      return 0;
+   /* THE SAME SHAPE AS sensor_complete: both locks, a copy of the row, the
+    * durable append with reg_lk released, then the table updated by id. The
+    * first name learned is kept; a row that has one is left alone. */
+   reg_write_begin();
+   int found = 0;
+   int idx   = srec_bisect(id, &found);
+   if (!found || g_srec[idx].btname[0]) {
+      reg_write_abort();
+      return 0;
+   }
+   struct sensor_rec r = g_srec[idx];
+   str_snapshot(r.btname, sizeof r.btname, name);
+   reg_unlock();
+   int arc = srec_append_row(&r);
+   reg_lock();
+   if (arc < 0) {
+      reg_write_abort();
+      return -1;
+   }
+   int again = 0;
+   int at    = srec_bisect(id, &again);
+   if (again) {
+      g_srec[at] = r;
       view_publish_locked();
    }
    reg_write_abort(); /* releases both; nothing further to write */

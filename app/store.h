@@ -79,6 +79,9 @@ long hist_newest_t(int src);
  * last-seen table, which store_load rewrites. Its one caller is inside
  * build_model, which holds the lock across the whole frame. */
 long store_src_last_seen(int src);
+/* The oldest instant `src` ever wrote, across the WHOLE log; 0 when the log
+ * holds no CGM row from it. Takes hist_lock itself. */
+long store_src_first_seen(int src);
 /* EVERY CGM'S FIRST AND LAST READING across the whole log, into `out`; how
  * many were written. The _locked form is for a caller holding hist_lock. */
 int store_spans_locked(struct src_span *out, int cap);

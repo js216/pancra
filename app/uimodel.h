@@ -573,6 +573,8 @@ struct ui_foodview {
 /* Cloud sync: the account, the server, and what the last attempt got back. */
 struct ui_syncview {
    long remote_last_ok;       /* last server-acknowledged push; 0 = never */
+   long counting_since;       /* when this process began; remote_last_ok
+                               * counts acknowledgements from here */
    const char *remote_server; /* sync server, name or IP; "" = not set */
    const char *sync_email;    /* the account being paired to; "" = not set */
    /* HOW THE LAST ATTEMPT ENDED: an enum sync_outcome (syncstat.h) and the

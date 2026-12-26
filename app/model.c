@@ -309,6 +309,7 @@ struct snap_slot {
    int id, marker, color, primary, size, wear_days, old, type, have_rec;
    char label[20];
    char mac[24], serial[24], model[24], fw[24];
+   char btname[12];
 };
 
 /* The candidate list is the pairing workflow's; this is only how many of its
@@ -445,6 +446,7 @@ static void snap_fill_slot(struct snap_slot *d, const struct sensor_view *vp,
    str_snapshot(d->serial, sizeof d->serial, r ? r->serial : "");
    str_snapshot(d->model, sizeof d->model, r ? r->model : "");
    str_snapshot(d->fw, sizeof d->fw, r ? r->fw : "");
+   str_snapshot(d->btname, sizeof d->btname, r ? r->btname : "");
 }
 
 static void snap_registry(struct frame_ctx *f)
@@ -697,8 +699,11 @@ static void fill_sensor(struct frame_ctx *f, struct ui_sensor *u, int i,
     * for a G7 that is the BOND IDENTITY address, which is what the snapshot's
     * mac holds (a rotating RPA would never match a bond record). */
    u->bond = dexble_bond_state(sl->mac);
-   /* The name Android knows it by, learned from its adverts. */
-   (void)pairing_adv_name(sl->mac, u->adv_name, (int)sizeof u->adv_name);
+   /* The name Android knows it by: from an advert heard this run, else the
+    * one sensors.csv recorded when an advert last carried it -- which is all
+    * a retired sensor, no longer advertising, has. */
+   if (!pairing_adv_name(sl->mac, u->adv_name, (int)sizeof u->adv_name))
+      str_snapshot(u->adv_name, sizeof u->adv_name, sl->btname);
    /* The newest reading from this source, found in the frame's single pass
     * over the history (see build_devices) rather than by a walk per row. */
    if (f->newest[i].t) {
@@ -1191,11 +1196,18 @@ static void build_sync(struct frame_ctx *f, struct screen *m)
    m->sync.remote_status     = sync_outcome_label(outcome);
    m->sync.remote_port       = f->prefs.remote_port;
    m->sync.remote_last_ok    = remote_ok_time();
-   m->prefs.disc             = f->prefs.disc;
-   m->dev.code               = f->prefs.code_str;
-   m->dev.model              = f->prefs.model;
-   m->dev.fw                 = f->prefs.fw;
-   m->dev.mfr                = f->prefs.mfr;
+   /* THE FIRST FRAME'S CLOCK stands for when the process began: one is built
+    * as soon as the app starts, and the acknowledgements above are counted
+    * from then. */
+   static long counting_since;
+   if (!counting_since)
+      counting_since = realtime_s();
+   m->sync.counting_since = counting_since;
+   m->prefs.disc          = f->prefs.disc;
+   m->dev.code            = f->prefs.code_str;
+   m->dev.model           = f->prefs.model;
+   m->dev.fw              = f->prefs.fw;
+   m->dev.mfr             = f->prefs.mfr;
    m->dev.mac =
        f->mac; /* filled by build_reading, from the primary's session */
    for (int i = 0; i < NPERMS; i++)

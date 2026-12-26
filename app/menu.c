@@ -398,11 +398,11 @@ static int submenu_action(int action, int ix)
    } else if (action == MA_PERMS_OPEN) {
       sys_refresh(); /* fresh snapshot for the screen being opened */
       nav_go(SCR_PERMS);
-   } else if (action == MA_PERMS_BACK || action == MA_REMOTE_BACK ||
-              action == MA_DISPLAY_BACK || action == MA_EXP_BACK) {
-      /* All four submenus were opened FROM settings; their X returns
-       * there. (The ALARM submenu is the exception -- also reachable from
-       * the main screen, so its back goes through g_alarm_from above.) */
+   } else if (action == MA_PERMS_BACK || action == MA_DISPLAY_BACK ||
+              action == MA_EXP_BACK) {
+      /* All three submenus are opened only FROM settings; their X returns
+       * there. ALARM and REMOTE are also reachable from the main screen, so
+       * their X pops to wherever they were opened (shortcut_action). */
       nav_go(SCR_SETTINGS);
    } else {
       return 0; /* not ours */
@@ -1121,7 +1121,8 @@ static int shortcut_action(int action, int ix)
    settings_get(&sp);
    (void)ix; /* no indexed action in this family */
    if (action == MA_INSLOG_BACK || action == MA_WTLOG_BACK ||
-       action == MA_ALARM_BACK || action == MA_DEVICES_BACK) {
+       action == MA_ALARM_BACK || action == MA_DEVICES_BACK ||
+       action == MA_REMOTE_BACK) {
       /* Every X that simply pops to wherever its screen was opened FROM. One
        * branch because it is one rule: nav_back() reads the recorded origin,
        * so there is nothing per-screen left to say -- and four identical

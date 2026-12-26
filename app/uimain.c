@@ -223,6 +223,57 @@ struct bignum_geo {
    int x0, x1;       /* bar's left ink edge; units label's right ink edge */
 };
 
+/* AN AGE IN AT MOST FOUR CELLS PLUS A UNIT: seconds while three digits hold
+ * them, then minutes, hours, days. A CGM reports every five minutes, so the
+ * number people actually watch is "how long since the last one" -- and
+ * rounding 599 seconds to "9 M" throws away exactly the resolution that
+ * answers it. 1000 is the switch because that is where the field would need
+ * a fourth digit. */
+static void fmt_age_short(long a, char *out, int n)
+{
+   if (a < 0)
+      a = 0;
+   if (a < 1000)
+      (void)snprintf(out, (size_t)n, "%ld S", a);
+   else if (a < 1000L * 60)
+      (void)snprintf(out, (size_t)n, "%ld M", a / 60);
+   else if (a < 100L * 3600)
+      (void)snprintf(out, (size_t)n, "%ld H", a / 3600);
+   else
+      (void)snprintf(out, (size_t)n, "%ld D",
+                     a / 86400 > 999 ? 999L : a / 86400);
+}
+
+/* THE REMOTE SYNC MARK under the age: "REM", dark green while the server
+ * has acknowledged a push within the last fifteen minutes and bright red
+ * once fifteen minutes pass without one. In the first fifteen minutes of the
+ * process, before any acknowledgement, it is the colour of the text around
+ * it: acknowledgements are counted from the start, so nothing is known yet
+ * either way. Nothing at all with remote push off, which is a choice and not
+ * a fault. Returns 0 when there is nothing to draw.
+ *
+ * "REM^" WHILE A SYNC IS IN FLIGHT, the caret for "sending up", in whatever
+ * colour the health above gives: the colour answers whether the link works,
+ * and a sync under way says nothing about that. */
+#define REM_FRESH_S (15L * 60)
+
+static int sync_line(const struct screen *m, char *out, int n, uint32_t *col)
+{
+   out[0] = 0;
+   if (!m->sync.remote_on)
+      return 0;
+   (void)snprintf(out, (size_t)n, "%s", m->sync.sync_active ? "REM^" : "REM");
+   if (m->sync.remote_last_ok > 0 &&
+       m->now - m->sync.remote_last_ok <= REM_FRESH_S)
+      *col = UI_REM_OK;
+   else if (m->sync.remote_last_ok <= 0 &&
+            m->now - m->sync.counting_since <= REM_FRESH_S)
+      *col = UI_TEXT_DIM;
+   else
+      *col = UI_ALERT;
+   return 1;
+}
+
 static struct bignum_geo render_bignum(struct ANativeWindow_Buffer *fb,
                                        const struct screen *m, struct hits *h,
                                        int cx, int cw, int y, int sc,
@@ -308,26 +359,17 @@ static struct bignum_geo render_bignum(struct ANativeWindow_Buffer *fb,
          d = -999;
       (void)snprintf(tr, sizeof tr, "%+d", d);
    }
-   long a = m->now - m->reading.t;
+   long a = m->now - m->reading.t; /* the age; the bar below draws it too */
    if (a < 0)
       a = 0;
    if (m->reading.t <= 0 ||
        !m->reading.has_cgm) /* no live CGM (or no reading): blank the age */
       (void)snprintf(agestr, sizeof agestr, "--");
-   else if (a < 1000)
-      /* Seconds for as long as three digits can hold them. A CGM reports
-       * every five minutes, so the number people actually watch is "how long
-       * since the last one" -- and rounding 599 seconds to "9 M" throws away
-       * exactly the resolution that answers it. 1000 is the switch because
-       * that is where the field would need a fourth digit. */
-      (void)snprintf(agestr, sizeof agestr, "%ld S", a);
-   else if (a < 1000L * 60)
-      (void)snprintf(agestr, sizeof agestr, "%ld M", a / 60);
-   else if (a < 100L * 3600)
-      (void)snprintf(agestr, sizeof agestr, "%ld H", a / 3600);
    else
-      (void)snprintf(agestr, sizeof agestr, "%ld D",
-                     a / 86400 > 999 ? 999L : a / 86400);
+      fmt_age_short(a, agestr, (int)sizeof agestr);
+   char syncstr[8];
+   uint32_t synccol = UI_TEXT_DIM;
+   const int syncon = sync_line(m, syncstr, (int)sizeof syncstr, &synccol);
    /* PREDICTION, under the change: the sensor's own forecast for
     * the next reading, as ">123" -- the arrow glyph already in the font, so it
     * reads as "heading for" without a word. `predicted` is a 10-bit field
@@ -357,9 +399,12 @@ static struct bignum_geo render_bignum(struct ANativeWindow_Buffer *fb,
    int uw     = str_len(UI_LBL(m->prefs.units));
    int aw     = str_len(agestr);
    int pw     = str_len(pred);
+   int sw     = str_len(syncstr);
    int widest = uw > aw ? uw : aw;
    if (pw > widest)
       widest = pw;
+   if (sw > widest)
+      widest = sw;
    int col_w = widest * 6 * sc;
    int gap   = 6 * sc;
    /* THE FOOTPRINT IS SIZED FOR THE UNIT'S WIDEST POSSIBLE VALUE, not for
@@ -590,6 +635,17 @@ static struct bignum_geo render_bignum(struct ANativeWindow_Buffer *fb,
          add_hit_ix(
              h, ui_rect(bx3, pl_y - (2 * sc), (cx + cw) - bx3, gh + (4 * sc)),
              MA_SENSOR, (int)(ps - m->dev.sensors));
+   }
+   /* The sync mark, in the readout column on the line below the bar: just
+    * under the age, beside the sensor line. Tapping it opens REMOTE. Its hit
+    * is added AFTER the sensor line's, whose band runs to the column edge
+    * and so under the mark: the later hit is the one a tap resolves to. */
+   if (syncon) {
+      draw_str(px, fb, colx, pl_y, sc, syncstr, synccol);
+      add_hit_ix(h,
+                 ui_rect(colx - (2 * sc), pl_y - (2 * sc),
+                         (cx + cw) - colx + (2 * sc), gh + (4 * sc)),
+                 MA_REMOTE_OPEN, 0);
    }
 
    {

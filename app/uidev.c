@@ -905,11 +905,15 @@ static int sensor_status_rows(struct ANativeWindow_Buffer *fb,
        */
       /* Measured from `began`, so it follows whichever source above supplied
        * it -- with a live clock the two are the same number by construction.
-       * An OLD device stopped, so its run ends at its last reading. */
+       * An OLD device stopped, so its run ends at its last reading in the
+       * whole log (last_any: a device retired weeks ago has none left in the
+       * display window). One that never delivered a reading after its start
+       * has no run to report, and the row says "--" rather than a length
+       * taken from the wear budget, which is not a measurement. */
       long elapsed = m->now - began;
       if (s->old)
-         elapsed = (s->last > began) ? s->last - began : len;
-      if (have_session)
+         elapsed = (s->last_any > began) ? s->last_any - began : -1;
+      if (have_session && elapsed >= 0)
          fmt_dur(elapsed, b, sizeof b);
       else
          (void)snprintf(b, sizeof b, "--");
@@ -1459,15 +1463,16 @@ void render_olddev(struct ANativeWindow_Buffer *fb, const struct screen *m,
    /* THE PAGE SIZE IS THE MODEL'S, not this screen's height. The frame filled
     * exactly the retired devices on page m->dev.old_page, so the rows drawn
     * here are that window and nothing else -- a height-derived page size
-    * would index past what was filled. UI_OLD_PAGE is chosen to fit the
-    * shortest supported screen (see uifmt.h); the hit budget is checked
-    * anyway, because a row nothing can tap is worse than a row not drawn. */
+    * would index past what was filled. The measurement below is what sets
+    * that size, one frame ahead; UI_OLD_PAGE only bounds it (see uifmt.h). */
    /* WHAT THIS WINDOW CAN ACTUALLY HOLD, measured, and then TOLD TO THE MODEL
     * for the next frame (menu_old_rows_set). A page is drawn from the rows
     * the frame carries, so the two numbers must be one number: measuring here
     * and filling UI_OLD_PAGE there loses the tail of every page to rows that
     * are never painted and cannot be tapped. Reporting it instead makes a
     * short screen show SMALLER pages, with every device still reachable. */
+   _Static_assert(UI_OLD_PAGE <= UI_MAX_HITS - UI_LOG_FIXED,
+                  "an OLD DEVICES page past the touch budget");
    int fits = UI_OLD_PAGE;
    if (fits > UI_MAX_HITS - UI_LOG_FIXED)
       fits = UI_MAX_HITS - UI_LOG_FIXED;

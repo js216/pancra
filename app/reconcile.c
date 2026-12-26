@@ -9,6 +9,7 @@
 #include "linkinfo.h"
 #include "log.h"
 #include "meter.h"
+#include "pairing.h" /* pairing_adv_name: the names sensors.csv records */
 #include "selection.h"
 #include "senslogic.h"
 #include "sensors.h"
@@ -144,6 +145,42 @@ int link_for_new_sensor(void)
    int link = link_in_view(vp, vp->n);
    sensors_view_put(vp);
    return link;
+}
+
+/* RECORD EACH LIVE DEVICE'S ADVERTISED NAME in sensors.csv, once.
+ *
+ * The pairing scanner keeps the names it hears in memory only, so a sensor
+ * that stops advertising -- every retired one -- would otherwise lose the
+ * name the phone's Bluetooth list knows it by. Only live devices are asked:
+ * a retired one is not advertising, so there is nothing new to learn.
+ *
+ * Collected under one view reference and written after it is put back,
+ * because each write is a durable append. BTNAME_BATCH a tick bounds the
+ * appends; a device past it is reached on a later tick. */
+#define BTNAME_BATCH 4
+
+static void btname_learn(void)
+{
+   struct {
+      int id;
+      char name[12];
+   } todo[BTNAME_BATCH];
+
+   int ntodo                    = 0;
+   const struct sensor_view *vp = sensors_view_ref();
+   for (int i = 0; i < vp->n_live && ntodo < BTNAME_BATCH; i++) {
+      if (!vp->have_rec[i] || vp->rec[i].btname[0] || !vp->rec[i].identity[0])
+         continue;
+      if (!pairing_adv_name(vp->rec[i].identity, todo[ntodo].name,
+                            (int)sizeof todo[ntodo].name))
+         continue;
+      todo[ntodo].id = vp->slot[i].id;
+      ntodo++;
+   }
+   sensors_view_put(vp);
+   for (int i = 0; i < ntodo; i++)
+      if (sensor_set_btname(todo[i].id, todo[i].name) == 1)
+         LOGI("sensor %d: advertised name recorded", todo[i].id);
 }
 
 void sensor_reconcile(void)
@@ -500,6 +537,7 @@ void sensor_reconcile(void)
     * straight after this and an unused link reports an empty one. This reads
     * each link by name, so it never moves a selection and there is no
     * "leave it somewhere sensible" to get right. */
+   btname_learn();
    flight_leave(&g_reconcile_flight);
 }
 

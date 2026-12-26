@@ -23,6 +23,11 @@
  * the device moves to OLD DEVICES, and its old readings still resolve. */
 void device_retire(int id);
 
+/* Retire every live CGM whose sensor reports its session ended and whose
+ * first logged reading is at least 15 days old. Called from the activity's
+ * 1 Hz tick, on the thread the menus run on. */
+void device_retire_ended(void);
+
 /* Revive a retired device. */
 void do_reconnect(int id);
 

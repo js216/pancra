@@ -44,14 +44,13 @@
  *
  * The renderer caps its rows-per-page at this so the window the model filled
  * and the window the screen paints are the same one. */
-/* EIGHT, because that is what the shortest supported screen can draw. The
- * model fills this many retired devices and the list draws exactly them, so
- * the window that was filled and the page that is painted are the same set by
- * construction -- derive the page size from screen height instead and a short
- * screen pages past devices the model never filled. Measured across
- * 1080x1920 (the tightest at 8 rows), 720x1600, 1080x2400/2280, 1440x2560,
- * 720x1280, 540x1200, 480x1920 and 540x2340. */
-#define UI_OLD_PAGE 8
+/* A CEILING, NOT A PAGE SIZE. The OLD DEVICES screen measures how many rows
+ * its window holds and reports that (menu_old_rows_set); the model fills that
+ * many and the list draws exactly them, so a page is as long as the screen
+ * allows. This bounds the frame's storage and is set to the most rows the
+ * touch budget can serve, UI_MAX_HITS - UI_LOG_FIXED (uiact.h), which the
+ * renderer also enforces: past it a row would be drawn and dead to touch. */
+#define UI_OLD_PAGE 50
 
 /* HOW MANY DEVICE ROWS ONE FRAME CARRIES, which is a window and not the
  * registry's capacity (MAX_SLOTS, in the thousands -- a lifetime of sensors).

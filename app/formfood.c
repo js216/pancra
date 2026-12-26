@@ -27,14 +27,22 @@ static int g_foodlog_page;
 static int g_foodchart_mon = -1;
 static int g_foodchart_year;
 
+/* WHAT WAS TYPED INTO THE PICKER FOR THIS FORM, kept across its visits.
+ * Picking a food and then reopening NAME on the same form is changing one's
+ * mind, and the search that found the first choice is the likeliest start
+ * for the second, so it comes back as it was left. A form opened afresh --
+ * a new entry or an edit of a logged one -- starts with it empty
+ * (forms_food_open, forms_food_edit). */
+static char g_food_query[FOOD_NAME_MAX + 1];
+
 /* THE PICKER IS ALSO WHERE A NEW FOOD IS NAMED: its letter keys type into the
  * shared text entry, which filters the list and, on OK, adds the name typed
- * (label_commit). So it opens on page one with that entry empty and marked as
- * a food name, whose capacity MA_CHAR enforces. */
+ * (label_commit). So it opens on page one with that entry holding this
+ * form's search and marked as a food name, whose capacity MA_CHAR enforces. */
 static void foodtype_open(void)
 {
    g_foodtype_page = 0;
-   forms_kp_clear();
+   forms_kp_seed(g_food_query);
    nav_go(SCR_FOODTYPE);
    forms_set_label_field(LABEL_FOOD);
 }
@@ -42,6 +50,7 @@ static void foodtype_open(void)
 void forms_food_query_edited(void)
 {
    g_foodtype_page = 0; /* the list just changed under the page */
+   forms_kp_text(g_food_query, (int)sizeof g_food_query);
 }
 
 struct food_draft {
@@ -315,6 +324,7 @@ void forms_food_open(long t)
        t, FOOD_TYPE_NONE, {0, 0, 0, 0},
          0, 0, -1, {0, 0, 0}
    };
+   g_food_query[0] = 0;
 }
 
 void forms_food_edit(int i)
@@ -322,10 +332,11 @@ void forms_food_edit(int i)
    struct food_rec row = food_at(i);
    if (row.t <= 0)
       return; /* out of range: food_at zeroes, and a zeroed row is not one */
-   g_food.orig = row;
-   g_food.edit = i;
-   g_food.t    = row.t;
-   g_food.type = row.type;
+   g_food_query[0] = 0;
+   g_food.orig     = row;
+   g_food.edit     = i;
+   g_food.t        = row.t;
+   g_food.type     = row.type;
    (void)food_type_macros(row.type, g_food.macro);
    g_food.g = (int)row.g;
    /* THE ROW'S OWN PORTION IS AN ANSWER, not a suggestion: somebody typed it

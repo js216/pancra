@@ -30,6 +30,12 @@ struct dex_record {
    uint8_t status[3];  /* status / trend, not fully decoded */
 };
 
+/* The 0x4e state byte of a sensor whose session has ended (sensors.h
+ * SENSOR_STATE_ENDED). Such a sensor still answers, repeating its last
+ * glucose under a fresh age: the value was measured when the session ended,
+ * and the age does not say so. */
+#define DEX_EGV_STATE_ENDED 0x18
+
 /* Current-EGV control response (opcode 0x4e). */
 struct dex_egv {
    uint8_t status_raw;

@@ -98,6 +98,7 @@
 #define UI_SYNC_STALE 0xFFAA8844U /* pushed, but not lately */
 #define UI_SYNC_WARN  0xFFFFCC44U /* amber: something for the user to fix    */
 #define UI_SYNC_ERR   0xFFFF5555U /* a refusal, and the keypad's own errors  */
+#define UI_REM_OK     0xFF559922U /* REM on the main screen: synced lately   */
 #define UI_BANNER     0xFF00D0FFU /* STALE over the big number; banner only  */
 
 #endif

@@ -253,6 +253,16 @@ int store_spans(struct src_span *out, int cap)
    return n;
 }
 
+long store_src_first_seen(int src)
+{
+   if (src < 0 || src >= SRC_LAST_MAX)
+      return 0;
+   store_lock();
+   const long t = g_src_first[src];
+   store_unlock();
+   return t;
+}
+
 long store_src_last_seen(int src)
 {
    if (src < 0 || src >= SRC_LAST_MAX)
@@ -806,8 +816,91 @@ enum hist_insert_result hist_insert(long t, int glu, int trend, int src,
 }
 
 /* What a load is building, carried across chunks. */
+/* THE LOAD'S TABLE: the same newest NHIST readings tab_insert keeps, held
+ * OLDEST-FIRST in a buffer of twice that size, `a[lo..hi)`.
+ *
+ * The log is read oldest row first, and newest-first is the order a row that
+ * arrives in order has to go to the FRONT of: every row would move every
+ * reading already held, and the duplicate test scans them all, so a log of N
+ * rows costs N x NHIST either way -- most of a second at startup on the phone,
+ * and growing with every day of history. Oldest-first, a row in arrival order
+ * goes on the end, the oldest is dropped by moving `lo`, the duplicate test
+ * and the place a late row goes are both binary searches, and the buffer is
+ * compacted once per NHIST rows.
+ *
+ * WHAT IS KEPT IS EXACTLY WHAT tab_insert KEEPS, in exactly the reverse
+ * order, so the reversed copy store_load swaps in is the table a row-by-row
+ * tab_insert of the same file would have built: the same duplicate rule
+ * against the readings held at that moment, the same refusal of a reading no
+ * newer than the oldest of a full table, the same reading dropped to make
+ * room, and the same order between readings that share a timestamp. */
+struct load_tab {
+   struct reading *a; /* 2 * NHIST */
+   int lo, hi;
+};
+
+/* Does `e` sort OLDER than a reading at (t, src) about to be inserted --
+ * below it in tab_insert's newest-first order? Exactly tab_insert's shift
+ * test: older, or as old from a higher source id. Everything for which this
+ * holds sits before everything for which it does not. */
+static int load_older(const struct reading *e, long t, int src)
+{
+   return e->t < t || (e->t == t && e->src > (unsigned short)src);
+}
+
+static void load_insert(struct load_tab *lt, long t, int glu, int trend,
+                        int src, int kind, int lead)
+{
+   kind        = (kind == KIND_BGM) ? KIND_BGM : KIND_CGM;
+   long window = (kind == KIND_BGM) ? 0 : 150;
+   /* THE DUPLICATE TEST over the readings within the window, which are one
+    * run of the time-sorted table: the first at or after t - window, and on
+    * while still at or before t + window. */
+   int lo = lt->lo, hi = lt->hi;
+   while (lo < hi) {
+      const int mid = lo + ((hi - lo) / 2);
+      if (lt->a[mid].t < t - window)
+         lo = mid + 1;
+      else
+         hi = mid;
+   }
+   for (int i = lo; i < lt->hi && lt->a[i].t <= t + window; i++)
+      if (lt->a[i].src == (unsigned short)src &&
+          lt->a[i].kind == (unsigned char)kind)
+         return;
+   if (lt->hi - lt->lo == NHIST) {
+      if (t <= lt->a[lt->lo].t)
+         return; /* no newer than the oldest of a full table */
+      lt->lo++;  /* the oldest makes room */
+   }
+   if (lt->hi == 2 * NHIST) {
+      const int n = lt->hi - lt->lo;
+      memmove(lt->a, lt->a + lt->lo, (size_t)n * sizeof *lt->a);
+      lt->lo = 0;
+      lt->hi = n;
+   }
+   /* WHERE IT GOES: after every reading that sorts older than it. */
+   lo = lt->lo;
+   hi = lt->hi;
+   while (lo < hi) {
+      const int mid = lo + ((hi - lo) / 2);
+      if (load_older(&lt->a[mid], t, src))
+         lo = mid + 1;
+      else
+         hi = mid;
+   }
+   memmove(lt->a + lo + 1, lt->a + lo, (size_t)(lt->hi - lo) * sizeof *lt->a);
+   lt->hi++;
+   lt->a[lo].t     = t;
+   lt->a[lo].glu   = (short)glu;
+   lt->a[lo].trend = (short)trend;
+   lt->a[lo].src   = (unsigned short)src;
+   lt->a[lo].kind  = (unsigned char)kind;
+   lt->a[lo].lead  = (unsigned char)lead;
+}
+
 struct load_ctx {
-   struct hist_tab tab;
+   struct load_tab tab;
    struct streak_pt *pts; /* every CGM row, for the streak */
    int npts, cpts;
    long best_t;   /* timestamp of the newest row seen anywhere in the file */
@@ -857,7 +950,9 @@ int store_load(int prime, const struct sensor_start *starts, int ns)
     * read it under the same lock this runs under -- right up to the single
     * memcpy that replaces it. It is freed before this function returns, so
     * the cost is the duration of one load and not a permanent doubling.
-    * malloc rather than a second static array for the same reason. */
+    * malloc rather than a second static array for the same reason. The
+    * load's own oldest-first table (struct load_tab, twice NHIST) is held
+    * for the same span and freed before the swap. */
    struct reading *stage = calloc(NHIST, sizeof *stage);
    if (!stage) {
       /* NOTHING IS TOUCHED. The live table, the current reading and the row
@@ -868,8 +963,14 @@ int store_load(int prime, const struct sensor_start *starts, int ns)
       close(fd);
       return -1;
    }
+   struct reading *asc = calloc(2 * NHIST, sizeof *asc);
+   if (!asc) {
+      free(stage);
+      close(fd);
+      return -1;
+   }
    struct load_ctx ctx = {
-       {stage, 0},
+       {asc, 0, 0},
        NULL, 0, 0, 0, 0, 0
    };
    /* THE WHOLE FILE, not a tail.
@@ -954,18 +1055,25 @@ int store_load(int prime, const struct sensor_start *starts, int ns)
     * history because one row of an append-only log got spliced would be a far
     * worse answer than the understatement the -1 already reports. */
    if (n < 0) {
+      free(asc);
       free(stage);
       free(ctx.pts);
       return -1;
    }
 
+   /* NEWEST-FIRST, the order g_hist is kept in: the load's table reversed. */
+   const int nload = ctx.tab.hi - ctx.tab.lo;
+   for (int k = 0; k < nload; k++)
+      stage[k] = asc[ctx.tab.hi - 1 - k];
+   free(asc);
+
    /* THE SWAP. One memcpy and one store, with the history lock already held
     * by the caller (see store.h): nothing can observe a table that is half
-    * this load and half the last one. Only `ctx.tab.n` entries are live, so
+    * this load and half the last one. Only `nload` entries are live, so
     * only they are copied -- the rest of g_hist is unreachable through
     * hist_at/hist_copy, both of which bound on g_nhist. */
-   memcpy(g_hist, stage, (size_t)ctx.tab.n * sizeof *g_hist);
-   g_nhist = ctx.tab.n;
+   memcpy(g_hist, stage, (size_t)nload * sizeof *g_hist);
+   g_nhist = nload;
    crash_publish_nhist(g_nhist);
    free(stage);
 
@@ -1104,7 +1212,7 @@ static int store_load_chunk(struct load_ctx *c, char *buf)
           glu <= STORE_GLU_MAX) {
          /* INTO THE STAGED TABLE, never the live one: nothing this function
           * does may be visible until the whole source has been read. */
-         tab_insert(&c->tab, t, (int)glu, (int)tr, (int)src, (int)kind, lead);
+         load_insert(&c->tab, t, (int)glu, (int)tr, (int)src, (int)kind, lead);
          src_last_note((int)src, t, (int)kind);
          if (kind == KIND_CGM)
             load_pt(c, (struct streak_pt){.t    = t,

@@ -417,7 +417,7 @@ void driver_start_if(int link, const char *mac, const char *code, unsigned gen)
       return;
    /* THE CHECK AND THE START UNDER ONE HOLD of the driver lock, which is
     * recursive, so a forget cannot land between them. */
-   struct dex_ctx *dc = driver_enter(link);
+   struct dex_ctx *dc  = driver_enter(link);
    long mono           = 0;
    const int have_mono = mono_try(&mono) == MONO_GET_OK;
    if (dc->forget_gen != gen) {
@@ -1358,7 +1358,13 @@ static void notify_stream(struct dex_ctx *dc, const char *uuid,
           * bad, or writing this address into the file that decides which
           * sensor every future launch reconnects to, would adopt a sensor
           * permanently on the strength of a reading nobody kept. */
-         if (drv_glucose(dc->link, ev.glucose, ev.trend, ev.age)) {
+         /* AN ENDED SESSION MEASURES NOTHING. Its glucose is the last one
+          * the session took, stamped with an age that places it minutes
+          * ago -- a value from days back drawn as current. The state byte
+          * is kept above, so the sensor still reads as ended. */
+         if (ev.state == DEX_EGV_STATE_ENDED) {
+            LOGI("   session ended: glucose not a measurement, ignored");
+         } else if (drv_glucose(dc->link, ev.glucose, ev.trend, ev.age)) {
             dc->str.streamed = 1;
             note_rx(dc);
             remember_sensor(dc);

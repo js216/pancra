@@ -102,7 +102,11 @@ void do_reconnect(int id)
  * is flagged old, so it moves to OLD DEVICES with its per-device menu intact;
  * the provenance row stays, so historical readings keep resolving to the
  * sensor that actually made them. */
-void device_retire(int id)
+/* THE RETIREMENT ITSELF, with no screen in it: 0 when the device was
+ * retired, -1 when slots.csv refused the change (nothing was torn down), 1
+ * when `id` names no slot. device_retire adds what the confirmation screens
+ * need; device_retire_ended runs it from the tick. */
+static int retire_core(int id)
 {
    /* BY ID, INCLUDING THE RADIO. The id logged, the provenance that decides
     * whether a link is released, the link itself and the retirement all have
@@ -112,7 +116,7 @@ void device_retire(int id)
     * close the radio link of a sensor that had merely slid into position. */
    struct sensor_rec frv;
    if (!sensor_slot_of(id, 0))
-      return;
+      return 1;
    {
       /* THE DURABLE CHANGE FIRST, AND THE TEARDOWN ONLY IF IT LANDED.
        *
@@ -167,17 +171,8 @@ void device_retire(int id)
        * intact. sensor_retire reassigns the primary to the first live CGM
        * left. BY ID: the snapshot above is where the index stops being
        * trusted. */
-      if (sensor_retire(id) != SENSOR_OK) {
-         set_status_refused("DISCONNECT NOT SAVED");
-         /* ...AND GO BACK, so the message is somewhere it can be READ. The
-          * confirm screen draws no status line (only the main screen does),
-          * so returning from here left the failure completely invisible: the
-          * user taps DISCONNECT and nothing happens at all. Nothing has been
-          * torn down, so the device is untouched. */
-         sel_set_device(-1);
-         nav_back();
-         return;
-      }
+      if (sensor_retire(id) != SENSOR_OK)
+         return -1;
       /* OFF THE CANDIDATE LIST, link or no link: an advert heard just
        * before the disconnect would otherwise let a pairing already armed
        * pick it up and revive the slot. DECLINED as well: a sensor that
@@ -217,8 +212,8 @@ void device_retire(int id)
           * BOTH pools -- meter_alloc_link's claim (driver_link_claim)
           * skips any link with g_link_armed set, driver_free_cgm_link_in
           * skips any link driver_link_armed or driver_link_is_meter
-          * reports. The disconnect callback's meter_release_link clears them, and
-          * dexble_link_close on a connect that is merely PENDING (a meter
+          * reports. The disconnect callback's meter_release_link clears them,
+          * and dexble_link_close on a connect that is merely PENDING (a meter
           * is switched off between fingersticks, so that is the normal
           * state) never produces that callback. Without this, every meter
           * retired would hold one of LINK_MAX links for the life of the
@@ -258,28 +253,85 @@ void device_retire(int id)
       hist_refresh_current(prime);
       store_unlock();
       notify_mark();
+   }
+   return 0;
+}
+
+void device_retire(int id)
+{
+   const int r = retire_core(id);
+   if (r > 0)
+      return;
+   if (r < 0) {
+      set_status_refused("DISCONNECT NOT SAVED");
+      /* ...AND GO BACK, so the message is somewhere it can be READ. The
+       * confirm screen draws no status line (only the main screen does), so
+       * a refusal left here is invisible: the user taps DISCONNECT and
+       * nothing happens at all. Nothing has been torn down, so the device is
+       * untouched. */
       sel_set_device(-1);
-      /* CLOSE BOTH SCREENS THIS RAN FROM, and close them because of what
-       * they are about rather than by counting steps.
-       *
-       * The confirmation sits on top of the retired device's OWN screen, and
-       * both read the selection that was just cleared. The detail screen with
-       * nothing selected has nothing to show (render_sensor's "NO DEVICE"),
-       * so it goes too.
-       *
-       * Landing place, once both are off the path: WHERE THE SENSOR SCREEN
-       * WAS OPENED FROM, which the path holds and no caller has to name. The
-       * detail screen is reachable from the main-screen STATE/SESSION table
-       * as well as from the settings DEVICES list, and disconnecting from the
-       * former must land back on the main screen, not somewhere the user
-       * never was.
-       *
-       * TESTED, NOT COUNTED. Two bare nav_back() calls would be right for
-       * this one route and wrong for any other way in; asking what is on top
-       * is right for every route, including ones added later. */
-      if (cur_screen() == SCR_FORGET)
-         nav_back();
-      if (cur_screen() == SCR_SENSOR)
-         nav_back();
+      nav_back();
+      return;
+   }
+   sel_set_device(-1);
+   /* CLOSE BOTH SCREENS THIS RAN FROM, and close them because of what
+    * they are about rather than by counting steps.
+    *
+    * The confirmation sits on top of the retired device's OWN screen, and
+    * both read the selection that was just cleared. The detail screen with
+    * nothing selected has nothing to show (render_sensor's "NO DEVICE"),
+    * so it goes too.
+    *
+    * Landing place, once both are off the path: WHERE THE SENSOR SCREEN
+    * WAS OPENED FROM, which the path holds and no caller has to name. The
+    * detail screen is reachable from the main-screen STATE/SESSION table
+    * as well as from the settings DEVICES list, and disconnecting from the
+    * former must land back on the main screen, not somewhere the user
+    * never was.
+    *
+    * TESTED, NOT COUNTED. Two bare nav_back() calls would be right for
+    * this one route and wrong for any other way in; asking what is on top
+    * is right for every route, including ones added later. */
+   if (cur_screen() == SCR_FORGET)
+      nav_back();
+   if (cur_screen() == SCR_SENSOR)
+      nav_back();
+}
+
+/* A SENSOR THAT SAYS ITS SESSION HAS ENDED, AND IS AT LEAST 15 DAYS PAST ITS
+ * FIRST READING, IS RETIRED as DISCONNECT would retire it. Left live, it is
+ * dialled at every launch and by the watchdog for as long as its battery
+ * lasts, and each connection repeats its last glucose.
+ *
+ * BOTH CONDITIONS, AND THE SECOND IS A FIXED 15 DAYS. The state byte is the
+ * sensor's own word; the 15 days count from the first reading the log holds
+ * for it, whatever wear budget the app has inferred for the model, so a
+ * wrong budget or a misread state byte cannot retire a sensor still inside
+ * the longest session a CGM here runs. A sensor with no reading in the log
+ * has no first reading to count from and is left alone. */
+#define ENDED_RETIRE_S (15L * 86400)
+
+void device_retire_ended(void)
+{
+   const long now = realtime_s();
+   for (int l = 0; l < LINK_MAX; l++) {
+      if (driver_link_is_meter(l))
+         continue;
+      struct dex_session s;
+      if (!driver_session_of(l, &s) || !s.paired || !s.mac[0] ||
+          s.state != SENSOR_STATE_ENDED)
+         continue;
+      const int src = src_for_link(l);
+      struct sensor_slot sl;
+      if (src <= 0 || !sensor_slot_of(src, &sl) || sl.old)
+         continue;
+      const long first = store_src_first_seen(src);
+      if (first <= 0 || now - first < ENDED_RETIRE_S)
+         continue;
+      LOGI("link %d: sensor %d session ended, %ld d since its first "
+           "reading -> retiring",
+           l, src, (now - first) / 86400);
+      if (retire_core(src) < 0)
+         LOGW("sensor %d: retirement not saved; tried again next tick", src);
    }
 }

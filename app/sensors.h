@@ -223,6 +223,11 @@ struct sensor_rec {
    char serial[24];   /* empty when the device does not expose one */
    char model[24];    /* DIS model string, e.g. SW11163 */
    char fw[24];
+   /* THE NAME THE DEVICE ADVERTISES, the one the phone's own Bluetooth list
+    * shows (e.g. "DXCMxx"); empty until an advert has carried it. Kept here
+    * because adverts stop when a sensor does, and this is then the only
+    * record of which entry in that list was this device. */
+   char btname[12];
 };
 
 /* Mutable per-sensor preferences, keyed by id. */
@@ -656,6 +661,13 @@ int sensor_mint(int type, const char *identity, const char *serial,
  * in-memory row is then left unchanged so the completion retries later). */
 int sensor_complete(int id, const char *serial, const char *model,
                     const char *fw, long activation);
+
+/* Record the name device `id` advertises (sensor_rec.btname), durably, by
+ * the same append as sensor_complete. Only a row with no name yet takes one,
+ * and only a name fit for the file: printable, no comma, quote or space.
+ * Returns 1 if recorded, 0 if there was nothing to do or the name was
+ * refused, -1 if the append failed (a later call retries). */
+int sensor_set_btname(int id, const char *name);
 
 /* Give a freshly minted sensor a slot (label defaults to type + MAC tail).
  * Returns the slot index, or -1 when all MAX_SLOTS are taken. */
