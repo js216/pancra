@@ -39,6 +39,7 @@ struct prefs {
    int orient;        /* 0 portrait 1 landscape 2 gravity 3 system */
    int screen_on;     /* 1 keep the screen on while open, 0 follow the OS */
    int newdata_mode;  /* an ND_* value; convert with nudge_mode_of() */
+   int beep5;         /* a BEEP5_* value: the 5-minute beep (alarmlogic.h) */
    int steps_on;      /* 1 = sample the hardware step counter (default OFF) */
    int units;         /* glucose: 0 mg/dL, 1 mmol/L */
    int wunits;        /* weight: WT_KG / WT_LB (weight.h) */
@@ -133,6 +134,8 @@ int settings_set_sound(int on);
 int settings_cycle_orient(void);
 int settings_cycle_disc(void);
 int settings_cycle_newdata(void);
+/* OFF -> 290 S -> 300 S -> OFF: the 5-minute beep's setting. */
+int settings_cycle_beep5(void);
 int settings_set_vib(int on);
 int settings_set_screen_on(int on);
 int settings_set_statbar(int on);

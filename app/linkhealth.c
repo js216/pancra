@@ -8,9 +8,12 @@
 #include "dexdriver.h" /* the session, the per-link claims, and the backfill */
 #include "linkinfo.h"  /* src_for_link: whose history is being judged */
 #include "log.h"
+#include "pairing.h"    /* pairing_smart: a pairing owns the radio */
 #include "readingrec.h" /* struct reading: one stored sample */
+#include "scan.h"       /* scan_running: the activity's own scan */
 #include "scanlogic.h"  /* live_silence_due: the deadline, on both clocks */
 #include "shell.h" /* shell_launch_mono: the interval before first receipt */
+#include "stdio.h" /* snprintf */
 #include "store.h" /* this sensor's own samples, as one snapshot */
 
 /* Per LINK, not per process: a single flag was latched by whichever CGM
@@ -131,6 +134,72 @@ void pancra_link_watchdog(void)
          dexble_reconnect(l);
       }
    }
+}
+
+/* Longest wait between two asks, so a link that is paired or dropped in the
+ * meantime is seen within this many milliseconds. */
+#define SCANWIN_POLL_MS 20000
+/* Shortest wait: the window opens on a whole second. */
+#define SCANWIN_MIN_MS 1000
+/* Longest wait, in seconds, while some window is open. */
+#define SCANWIN_OPEN_POLL_S 5
+
+void pancra_scanwin(char *out, int n)
+{
+   if (!out || n <= 0)
+      return;
+   char links[256];
+   links[0] = 0;
+   if (scan_running() || pairing_smart()) {
+      (void)snprintf(out, (size_t)n, "%d|", SCANWIN_POLL_MS);
+      return;
+   }
+   long now           = realtime_s();
+   struct live_now nw = {.wall = now, .mono = 0, .ok = MONO_GET_FAIL};
+   nw.ok              = mono_try(&nw.mono);
+   long wait_s        = SCANWIN_POLL_MS / 1000;
+   int used           = 0;
+   for (int l = 0; l < LINK_MAX; l++) {
+      if (driver_link_is_meter(l))
+         continue;
+      struct dex_session s;
+      if (!driver_session_of(l, &s) || !s.paired || !s.mac[0])
+         continue;
+      /* WHEN THE LAST READING ARRIVED, on the monotonic clock once this
+       * process has received one, and from the stored log before that --
+       * the same two sources, in the same order, as the watchdog above. */
+      long since = 0;
+      int known  = 0;
+      long mine  = hist_newest_t(src_for_link(l));
+      if (s.last_rx.mono != MONO_NEVER && nw.ok == MONO_GET_OK) {
+         since = nw.mono - s.last_rx.mono;
+         known = 1;
+      } else if (mine && now >= mine) {
+         since = now - mine;
+         known = 1;
+      }
+      long w = scanwin_wait(since, known);
+      if (w > 0) {
+         if (w < wait_s)
+            wait_s = w;
+         continue;
+      }
+      int k = snprintf(links + used, sizeof links - (size_t)used, "%s%d:%s",
+                       used ? "," : "", l, s.mac);
+      if (k < 0 || (size_t)k >= sizeof links - (size_t)used) {
+         links[used] = 0; /* this link does not fit; the ones before it do */
+         break;
+      }
+      used += k;
+   }
+   /* An open window closes when the reading arrives, so it is asked about
+    * often enough not to keep scanning long after it. */
+   if (used && wait_s > SCANWIN_OPEN_POLL_S)
+      wait_s = SCANWIN_OPEN_POLL_S;
+   long ms = wait_s * 1000;
+   if (ms < SCANWIN_MIN_MS)
+      ms = SCANWIN_MIN_MS;
+   (void)snprintf(out, (size_t)n, "%ld|%s", ms, links);
 }
 
 /* THE TWO REPAIRS A READING TRIGGERS. See linkhealth.h. */

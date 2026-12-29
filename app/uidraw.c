@@ -1495,6 +1495,8 @@ const char *const ui_orient_lbl[] = {"PORTRAIT", "LANDSCAPE", "GRAVITY",
 const char *const ui_disc_lbl[] = {"OFF", "15 MIN", "30 MIN", "60 MIN"};
 /* Indexed by ND_OFF / ND_BEEP / ND_CHIRP / ND_MORSE; ND_MODE_N entries. */
 const char *const ui_newdata_lbl[] = {"OFF", "BEEP", "CHIRP", "MORSE"};
+/* Indexed by BEEP5_OFF / BEEP5_290 / BEEP5_300; BEEP5_MODE_N entries. */
+const char *const ui_beep5_lbl[] = {"OFF", "290 S", "300 S"};
 
 void ui_span_label(int hours, char *out, int n)
 {

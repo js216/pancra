@@ -53,6 +53,44 @@ enum nudge_mode nudge_mode_next(enum nudge_mode m)
    return ND_OFF;
 }
 
+enum beep5_mode beep5_of(int stored)
+{
+   if (stored == (int)BEEP5_290)
+      return BEEP5_290;
+   if (stored == (int)BEEP5_300)
+      return BEEP5_300;
+   return BEEP5_OFF;
+}
+
+enum beep5_mode beep5_next(enum beep5_mode m)
+{
+   if (m == BEEP5_OFF)
+      return BEEP5_290;
+   if (m == BEEP5_290)
+      return BEEP5_300;
+   return BEEP5_OFF;
+}
+
+long beep5_lead_s(enum beep5_mode m)
+{
+   if (m == BEEP5_290)
+      return 290;
+   if (m == BEEP5_300)
+      return 300;
+   return 0;
+}
+
+long beep5_due(long last_t, long now, enum beep5_mode m)
+{
+   const long lead = beep5_lead_s(m);
+   if (lead <= 0 || last_t <= 0)
+      return 0;
+   const long first = last_t + lead;
+   if (now < first)
+      return 0;
+   return first + (((now - first) / BEEP5_PERIOD_S) * BEEP5_PERIOD_S);
+}
+
 int chirp_semitone10(int delta_mgdl)
 {
    /* Tenths, so the 2 mg/dL-per-semitone rule survives integer division at
@@ -74,9 +112,20 @@ static const struct morse_row {
    char ch;
    const char *el;
 } morse_tbl[] = {
-    {'0', "-----"},  {'1', ".----"},  {'2', "..---"}, {'3', "...--"},
-    {'4', "....-"},  {'5', "....."},  {'6', "-...."}, {'7', "--..."},
-    {'8', "---.."},  {'9', "----."},  {'.', ".-.-.-"}, {'-', "-....-"}};
+    {'0', "-----" },
+    {'1', ".----" },
+    {'2', "..---" },
+    {'3', "...--" },
+    {'4', "....-" },
+    {'5', "....." },
+    {'6', "-...." },
+    {'7', "--..." },
+    {'8', "---.." },
+    {'9', "----." },
+    {'.', ".-.-.-"},
+    {'-', "-....-"}
+};
+
 #define MORSE_TBL_N ((int)(sizeof morse_tbl / sizeof morse_tbl[0]))
 
 static const char *morse_of(char ch)

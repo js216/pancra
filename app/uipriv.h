@@ -52,6 +52,8 @@ void ui_clip_bump(long n);
 extern const char *const ui_orient_lbl[];
 extern const char *const ui_disc_lbl[];
 extern const char *const ui_newdata_lbl[]; /* one per ND_*, ND_MODE_N long */
+extern const char *const
+    ui_beep5_lbl[]; /* one per BEEP5_*, BEEP5_MODE_N long */
 extern const char *const ui_perm_lbl[];
 void render_alarm(struct ANativeWindow_Buffer *fb, const struct screen *m,
                   struct hits *h);

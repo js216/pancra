@@ -369,6 +369,7 @@ struct ui_prefs {
    int screen_on; /* 1 = hold the screen awake while open, 0 = follow the OS */
    int newdata_mode; /* an ND_* mode: what a new primary-CGM
                       * datapoint sounds like */
+   int beep5;        /* a BEEP5_* mode: the 5-minute beep */
    /* status bar shows the value (vs icon); lock screen shows the notif */
    int statbar_val, lockscr_val;
    /* The change points' marker on the main plot (settings.h's chg_*):

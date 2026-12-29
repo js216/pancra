@@ -116,6 +116,7 @@ static inline bool data_fresh(long now, long stamp, long limit)
  * Values are PERSISTED (settings field 7, historically a 0/1 flag), so they
  * must not be renumbered. */
 enum nudge_mode { ND_OFF = 0, ND_BEEP = 1, ND_CHIRP = 2, ND_MORSE = 3 };
+
 /* How many modes there are, for the one place a stored int indexes a label
  * table. The count belongs to the enum, not to the row that draws it. */
 #define ND_MODE_N 4
@@ -132,6 +133,30 @@ enum nudge_mode nudge_mode_of(int stored);
  * arithmetic on a domain that has none, and a wrong answer the day a mode is
  * added anywhere but the end. */
 enum nudge_mode nudge_mode_next(enum nudge_mode m);
+
+/* ---- THE 5-MINUTE BEEP (settings field 33, persisted) ----
+ * One beep every BEEP5_PERIOD_S, timed from the primary CGM's newest
+ * reading: at that reading + the lead, + the lead + 5 min, and so on until
+ * the next reading moves the schedule. A lead just under the cadence sounds
+ * shortly before the next reading is due, so the phone can be woken for it.
+ *   BEEP5_OFF  silent
+ *   BEEP5_290  290 s after the newest reading, then every 5 min
+ *   BEEP5_300  300 s after the newest reading, then every 5 min
+ * Values are persisted, so they must not be renumbered. */
+enum beep5_mode { BEEP5_OFF = 0, BEEP5_290 = 1, BEEP5_300 = 2 };
+
+#define BEEP5_MODE_N   3
+#define BEEP5_PERIOD_S 300L
+/* A stored int as a mode; anything unknown is BEEP5_OFF. */
+enum beep5_mode beep5_of(int stored);
+/* The settings row's cycle: OFF -> 290 S -> 300 S -> OFF. */
+enum beep5_mode beep5_next(enum beep5_mode m);
+/* Seconds from a reading to its first beep; 0 for BEEP5_OFF. */
+long beep5_lead_s(enum beep5_mode m);
+/* THE BEEP DUE AT `now`: the latest instant last_t + lead + k*period (k >= 0)
+ * that is not after `now`, or 0 when there is none -- no reading yet
+ * (last_t <= 0), mode off, or `now` before the first one. Pure. */
+long beep5_due(long last_t, long now, enum beep5_mode m);
 
 /* CHIRP pitch mapping. The chirp is the beep's duration and starting pitch,
  * then bends by one semitone per CHIRP_MGDL_PER_ST mg/dL of change, up for a
@@ -292,8 +317,9 @@ bool alarm_stale(int glu, long glu_t, long now, long mono_now, long launch_mono,
  * threshold at which guidance stops calling it a low and calls it urgent, and
  * the same number Dexcom's own readouts use for their Urgent Low alert. That
  * is why THIS alarm is the one that overrides the user's sound setting and
- * rings again on every new forecast after a tap: it is the only value in the app chosen because
- * somebody else's evidence says a person may stop being able to act. */
+ * rings again on every new forecast after a tap: it is the only value in the
+ * app chosen because somebody else's evidence says a person may stop being able
+ * to act. */
 #define PRED_LOW_MGDL 55
 
 /* THE ALARM FOLLOWS THE PRIMARY CGM, the number on the screen, at the user's

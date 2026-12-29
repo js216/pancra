@@ -463,3 +463,42 @@ int pancra_backfill(int link, int mg_dl, int trend, int age_s)
     * batch of nothing-but-duplicates must not count as a streaming sensor. */
    return hist_kept(got);
 }
+
+/* The beep a due time last sounded for, so each one sounds once. Touched only
+ * by pancra_beep5_tick, on the service's one tick thread. */
+static long g_beep5_done;
+
+/* A due time this far behind `now` is skipped rather than sounded late: the
+ * beep is useful only just before the next reading arrives. */
+#define BEEP5_LATE_S 3L
+#define BEEP5_POLL_S 20L
+
+int pancra_beep5_tick(void)
+{
+   struct prefs sp;
+   settings_get(&sp);
+   const enum beep5_mode mode = beep5_of(sp.beep5);
+   if (mode == BEEP5_OFF)
+      return (int)(BEEP5_POLL_S * 1000);
+   /* The primary first, then the history: the registry ranks above the
+    * history lock (thread.h), and each is released before the next. */
+   const long last = hist_newest_t(sensor_primary_id());
+   const long now  = realtime_s();
+   const long due  = beep5_due(last, now, mode);
+   if (due > 0 && due != g_beep5_done) {
+      g_beep5_done = due;
+      if (now - due <= BEEP5_LATE_S)
+         dexble_beep();
+   }
+   /* The next instant worth waking for: the next due time, or the first one
+    * after the newest reading when none has come due yet. */
+   long next = 0;
+   if (due > 0)
+      next = due + BEEP5_PERIOD_S;
+   else if (last > 0)
+      next = last + beep5_lead_s(mode);
+   long wait = (next > now) ? next - now : 1;
+   if (wait > BEEP5_POLL_S)
+      wait = BEEP5_POLL_S;
+   return (int)(wait * 1000);
+}

@@ -1145,6 +1145,7 @@ static void build_prefs(struct frame_ctx *f, struct screen *m)
    m->prefs.orient       = f->prefs.orient;
    m->prefs.screen_on    = f->prefs.screen_on;
    m->prefs.newdata_mode = f->prefs.newdata_mode;
+   m->prefs.beep5        = f->prefs.beep5;
    m->sync.remote_on     = f->prefs.remote_on;
    m->sync.remote_server =
        f->prefs.remote_server; /* global: the borrow is stable */

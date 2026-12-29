@@ -59,6 +59,12 @@ public final class Ble {
     /* Service heartbeat -> native alarm re-evaluation. Not a BLE event: it
      * exists so the stale-data alarm still fires with no activity alive. */
     static native void onTick();
+    /* Service tick thread -> native: sound the 5-minute beep if it is due;
+     * answers the milliseconds until it should be asked again. */
+    static native int onBeep5Tick();
+    /* Service tick thread -> native: the timed scan window, as
+     * "WAIT_MS|LINK:MAC,LINK:MAC" (see scanWindow). */
+    static native String onScanWindow();
     /* Push worker -> native: the remote server acknowledged a datapoint. */
     static native void onRemoteOk();
     /* OS bond state changed for `mac`: BOND_NONE 10, BOND_BONDING 11,
@@ -261,6 +267,21 @@ public final class Ble {
         return "";
     }
 
+    /* Hand one scan result to native. */
+    private static void advert(ScanResult r) {
+        String name = (r.getScanRecord() == null)
+                    ? null : r.getScanRecord().getDeviceName();
+        /* The advertised local name is frequently absent in Dexcom adverts;
+         * fall back to the device's cached name (reliable for a device we've
+         * seen/bonded) so the Stelo/G7 filter has something to match. Needs
+         * BLUETOOTH_CONNECT (held). */
+        if (name == null || name.isEmpty()) {
+            try { name = r.getDevice().getName(); }
+            catch (Throwable t) { /* no CONNECT perm yet */ }
+        }
+        onAdvert(name == null ? "" : name, r.getDevice().getAddress(), r.getRssi());
+    }
+
     /* ---- scanning ----
      *
      * `gen` identifies this scan for as long as it is the installed one. Native
@@ -278,18 +299,7 @@ public final class Ble {
             if (sc == null) return "NO LE SCANNER";
             ScanCallback cb = new ScanCallback() {
                 @Override public void onScanResult(int type, ScanResult r) {
-                    String name = (r.getScanRecord() == null)
-                                ? null : r.getScanRecord().getDeviceName();
-                    /* The advertised local name is frequently absent in Dexcom
-                     * adverts; fall back to the device's cached name (reliable
-                     * for a device we've seen/bonded) so the Stelo/G7 filter has
-                     * something to match. Needs BLUETOOTH_CONNECT (held). */
-                    if (name == null || name.isEmpty()) {
-                        try { name = r.getDevice().getName(); }
-                        catch (Throwable t) { /* no CONNECT perm yet */ }
-                    }
-                    onAdvert(name == null ? "" : name,
-                             r.getDevice().getAddress(), r.getRssi());
+                    advert(r);
                 }
                 /* WHY THIS IS MORE THAN A LOG LINE.
                  *
@@ -432,6 +442,155 @@ public final class Ble {
             if (scanCb == cb) { scanCb = null; scanGen = 0; }
         }
         return true;
+    }
+
+    /* ---- THE TIMED SCAN WINDOW ------------------------------------------
+     *
+     * In the background a CGM link waits on connectGatt(autoConnect=true),
+     * and with the screen off Android listens for that connection so rarely
+     * that most of a sensor's few-second advertising bursts go unheard. A
+     * scan filtered to the sensor's own address keeps listening at full rate
+     * with the screen off. Native says when each sensor's next burst is due
+     * (pancra_scanwin); the service's tick thread runs scanWindow(), which
+     * keeps one filtered scan running for exactly the links whose window is
+     * open.
+     *
+     * A link already waiting on its autoConnect comes up during the burst
+     * while this scan runs, usually before the scan has reported the advert
+     * at all. A link with nothing waiting is dialled by the scan's result,
+     * which goes to native exactly as a result of the activity's scan does
+     * (onAdvert).
+     *
+     * Scan starts are budgeted by the platform (five in thirty seconds, per
+     * app), so the filter set is changed at most once every WIN_RESTART_MS.
+     *
+     * The platform demotes a scan that has run for thirty minutes to
+     * opportunistic, which hears almost nothing, and a sensor that has gone
+     * silent keeps its window open for as long as the silence lasts. So a
+     * scan is started afresh every WIN_REFRESH_MS even when its filter set
+     * is unchanged. Turning Bluetooth off ends the scan without a callback;
+     * a tick that finds the adapter off drops the scan, and the first tick
+     * that finds it on starts a new one. */
+    private static final Object winLock = new Object();
+    private static BluetoothLeScanner winScanner;
+    private static ScanCallback winCb;
+    /* The open links the running scan filters for, as native wrote them. */
+    private static String winSpec = "";
+    private static final long WIN_RESTART_MS = 7000L;
+    private static final long WIN_REFRESH_MS = 300000L;
+    /* elapsedRealtime of the last start; far enough back that the first is
+     * never held. */
+    private static long winStartedMs = -WIN_RESTART_MS;
+
+    /* Service tick thread. Returns how many milliseconds until it should be
+     * called again. */
+    static int scanWindow(Context ctx) {
+        String r;
+        try { r = onScanWindow(); }
+        catch (Throwable t) { Log.i(TAG, "scan window: " + t); return 20000; }
+        int bar = (r == null) ? -1 : r.indexOf('|');
+        if (bar <= 0) return 20000;
+        int ms;
+        try { ms = Integer.parseInt(r.substring(0, bar)); }
+        catch (NumberFormatException e) { return 20000; }
+        long hold = winApply(ctx, r.substring(bar + 1));
+        if (hold > 0 && hold < ms) ms = (int) hold;
+        return ms;
+    }
+
+    /* Make the running scan match `spec`. Returns 0, or the milliseconds
+     * until a change that the start budget held back may be made. */
+    private static long winApply(Context ctx, String spec) {
+        synchronized (winLock) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (spec.equals(winSpec)) {
+                if (spec.isEmpty()) return 0;
+                if (!winAdapterOn(ctx)) { winStop(); winSpec = ""; return 0; }
+                if (now - winStartedMs < WIN_REFRESH_MS) return 0;
+            }
+            long left = winStartedMs + WIN_RESTART_MS - now;
+            if (!spec.isEmpty() && left > 0) return left;
+            winStop();
+            if (spec.isEmpty()) { winSpec = ""; return 0; }
+            if (winStart(ctx, spec)) { winSpec = spec; winStartedMs = now; }
+            else winSpec = "";
+            return 0;
+        }
+    }
+
+    private static BluetoothAdapter winAdapter(Context ctx) {
+        try {
+            BluetoothManager bm =
+                (BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
+            BluetoothAdapter ad = (bm == null) ? null : bm.getAdapter();
+            return (ad != null && ad.isEnabled()) ? ad : null;
+        } catch (Throwable t) { return null; }
+    }
+
+    private static boolean winAdapterOn(Context ctx) { return winAdapter(ctx) != null; }
+
+    /* Under winLock. */
+    private static boolean winStart(final Context ctx, String spec) {
+        try {
+            BluetoothAdapter ad = winAdapter(ctx);
+            if (ad == null) return false;
+            BluetoothLeScanner sc = ad.getBluetoothLeScanner();
+            if (sc == null) return false;
+            final java.util.HashSet<String> macs = new java.util.HashSet<>();
+            java.util.ArrayList<android.bluetooth.le.ScanFilter> fs = new java.util.ArrayList<>();
+            for (String p : spec.split(",")) {
+                int c = p.indexOf(':');
+                if (c <= 0) continue;
+                String mac = p.substring(c + 1).toUpperCase(java.util.Locale.ROOT);
+                if (!BluetoothAdapter.checkBluetoothAddress(mac)) continue;
+                macs.add(mac);
+                fs.add(new android.bluetooth.le.ScanFilter.Builder()
+                       .setDeviceAddress(mac).build());
+            }
+            if (fs.isEmpty()) return false;
+            ScanCallback cb = new ScanCallback() {
+                @Override public void onScanResult(int type, ScanResult r) {
+                    if (macs.contains(r.getDevice().getAddress())) advert(r);
+                }
+                @Override public void onScanFailed(int err) {
+                    Log.i(TAG, "scan window: scan failed " + err);
+                    synchronized (winLock) {
+                        if (winCb == this) { winCb = null; winScanner = null; winSpec = ""; }
+                    }
+                }
+            };
+            winScanner = sc; winCb = cb;
+            sc.startScan(fs, new ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb);
+            Log.i(TAG, "scan window: open for " + fs.size() + " link(s)");
+            return true;
+        } catch (Throwable t) {
+            winScanner = null; winCb = null;
+            Log.i(TAG, "scan window: start " + t);
+            return false;
+        }
+    }
+
+    /* Under winLock. */
+    private static void winStop() {
+        final BluetoothLeScanner s = winScanner;
+        final ScanCallback cb = winCb;
+        winScanner = null; winCb = null;
+        if (s == null || cb == null) return;
+        if (!ScanPolicy.stopScan(true, new ScanPolicy.Attempt() {
+                @Override public void run() { s.stopScan(cb); }
+            }))
+            Log.i(TAG, "scan window: the platform refused the stop");
+        else
+            Log.i(TAG, "scan window: closed");
+    }
+
+    /* Stop the window's scan; the next scanWindow() starts from nothing. */
+    static void scanWindowStop() {
+        synchronized (winLock) {
+            winStop();
+            winSpec = "";
+        }
     }
 
     /* ---- OS-level bonding ------------------------------------------------

@@ -244,4 +244,27 @@ int live_rssi_fresh(const struct live_stamp *meas, const struct live_now *now);
 /* May the device-information strings be re-requested again yet? */
 int live_dis_due(const struct live_stamp *req, const struct live_now *now);
 
+/* ---- THE TIMED SCAN WINDOW --------------------------------------------------
+ *
+ * With the activity in the background, a CGM reconnects through Android's
+ * background connection (connectGatt with autoConnect), and with the screen
+ * off the phone listens for that so rarely that most of a sensor's short
+ * advertising bursts go unheard. A scan filtered to the sensor's own address
+ * keeps listening at full rate with the screen off. A sensor speaks on a fixed
+ * cadence, so that scan is needed only around the moment the next burst is
+ * due: SCANWIN_LEAD_S before one cadence after the last reading arrived, and
+ * from then on until the next reading arrives. A burst that is missed leaves
+ * the window open, which is what catches the sensor's retries.
+ *
+ * `since_rx` is the seconds since this sensor's last reading arrived and
+ * `known` says whether there is one to measure from: with none, the window
+ * is open, because there is no cadence to wait for. A negative interval is a
+ * clock that cannot be aged and is read as a reading just arrived.
+ *
+ * The answer is the seconds until the window opens; 0 means it is open. */
+#define SCANWIN_CYCLE_S 300
+#define SCANWIN_LEAD_S  25
+
+long scanwin_wait(long since_rx, int known);
+
 #endif

@@ -157,3 +157,13 @@ int live_dis_due(const struct live_stamp *req, const struct live_now *now)
 {
    return elapsed_at_least(req->mono, now, LIVE_DIS_RETRY_S);
 }
+
+long scanwin_wait(long since_rx, int known)
+{
+   if (!known)
+      return 0;
+   if (since_rx < 0)
+      since_rx = 0;
+   const long open_at = SCANWIN_CYCLE_S - SCANWIN_LEAD_S;
+   return since_rx >= open_at ? 0 : open_at - since_rx;
+}

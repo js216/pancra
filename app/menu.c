@@ -552,6 +552,9 @@ static int settings_action(int action, int ix)
        * row shows which of the modes is active. */
       if (settings_cycle_newdata() != SETTINGS_OK)
          set_status_refused("NOT SAVED");
+   } else if (action == MA_BEEP5) {
+      if (settings_cycle_beep5() != SETTINGS_OK)
+         set_status_refused("NOT SAVED");
    } else {
       return 0;
    }

@@ -116,6 +116,12 @@ int settings_cycle_newdata(void)
                         set_render_settings);
 }
 
+int settings_cycle_beep5(void)
+{
+   return set_int_field(&g_p.beep5, (int)beep5_next(beep5_of(g_p.beep5)),
+                        set_render_settings);
+}
+
 int settings_set_vib(int on)
 {
    return set_int_field(&g_p.vib_on, on ? 1 : 0, set_render_settings);
@@ -266,21 +272,21 @@ void set_render_settings(struct save_job *j)
     * parses what it finds and stops, and the tail fields silently revert to
     * their defaults on every launch.
     *
-    * The line is 34 fields and the parser accepts up to 9 digits per field,
+    * The line is 35 fields and the parser accepts up to 9 digits per field,
     * so 256 holds the longest line the fields' bounds allow. Raised on both
     * sides at once, because the failure this guards is silent and only
     * appears on the launch AFTER the one that wrote the long line. */
    int n = snprintf(
        j->buf, sizeof j->buf,
        "v%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d "
-       "%d %d %d %d %d %d %d %d %d %d %d %d\n",
+       "%d %d %d %d %d %d %d %d %d %d %d %d %d\n",
        SETTINGS_VERSION, g_p.sound_on, g_p.vib_on, g_p.orient, g_p.units,
        g_p.disc, g_p.plot_max, g_p.screen_on, g_p.newdata_mode,
        g_p.ins_marker[0], g_p.ins_color[0], g_p.ins_size[0], g_p.ins_marker[1],
        g_p.ins_color[1], g_p.ins_size[1], g_p.statbar_val, g_p.lockscr_val,
        g_p.nudge_sound, g_p.nudge_vib, g_p.wunits, 0, 0, 0, 0, 0, 0, 0, 0, 0,
        g_p.best_streak_s, g_p.steps_on, g_p.chg_marker, g_p.chg_color,
-       g_p.chg_size);
+       g_p.chg_size, g_p.beep5);
    set_job_stamp(j, g_settings_path, &written, n, n > 0 && n < 256);
 }
 
@@ -325,7 +331,7 @@ enum load_result settings_load(void)
            g_settings_path, filever, SETTINGS_VERSION);
       return LOAD_CORRUPT;
    }
-   int v[33] = {g_p.sound_on,
+   int v[34] = {g_p.sound_on,
                 g_p.vib_on,
                 g_p.orient,
                 g_p.units,
@@ -357,7 +363,8 @@ enum load_result settings_load(void)
                 g_p.steps_on,
                 g_p.chg_marker,
                 g_p.chg_color,
-                g_p.chg_size};
+                g_p.chg_size,
+                g_p.beep5};
    /* VERSION 0 AND VERSION 1 SHARE THIS READER, and that is the migration:
     * v1 added the marker and changed nothing else, so a v0 file is read
     * field-for-field as it always was and is rewritten as v1 at the next
@@ -365,7 +372,7 @@ enum load_result settings_load(void)
     * step for it goes -- keyed on `filever`, applied in order, with the v0
     * reader kept for the files already on phones. */
    char *q = vq;
-   for (int i = 0; i < 33; i++) {
+   for (int i = 0; i < 34; i++) {
       while (*q == ' ')
          q++;
       if (*q < '0' || *q > '9')
@@ -453,5 +460,8 @@ enum load_result settings_load(void)
    g_p.chg_marker = (v[30] >= 0 && v[30] < MARK_N) ? v[30] : 1;
    g_p.chg_color  = (v[31] >= 0 && v[31] < SET_NCOLORS) ? v[31] : 6;
    g_p.chg_size   = (v[32] >= 1 && v[32] <= MARK_SIZE_MAX) ? v[32] : 1;
+   /* Field 33: the 5-minute beep. An older file stops the loop before it and
+    * leaves OFF standing; beep5_of reads anything unknown as OFF too. */
+   g_p.beep5 = (int)beep5_of(v[33]);
    return LOAD_OK;
 }

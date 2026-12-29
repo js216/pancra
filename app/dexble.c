@@ -22,11 +22,12 @@
 #include "devtag.h" /* a log may not carry an address; see there */
 #include "dexdriver.h"
 #include "dexlibc.h"
-#include "dexport.h"  /* the host port: what the driver asks of us */
-#include "jbridge.h"  /* jb_checked: the one exception verdict this app has */
-#include "linkinfo.h" /* pancra_rssi / pancra_devinfo: the other two hooks */
-#include "log.h"      /* LOGI/LOGW: the ONE declaration */
-#include "logsload.h" /* pancra_clock_watch: a set clock re-reads the logs */
+#include "dexport.h"    /* the host port: what the driver asks of us */
+#include "jbridge.h"    /* jb_checked: the one exception verdict this app has */
+#include "linkhealth.h" /* pancra_scanwin: the timed scan window */
+#include "linkinfo.h"   /* pancra_rssi / pancra_devinfo: the other two hooks */
+#include "log.h"        /* LOGI/LOGW: the ONE declaration */
+#include "logsload.h"   /* pancra_clock_watch: a set clock re-reads the logs */
 #include "meter.h"
 #include "reading.h"
 #include "remote.h" /* pancra_remote_ok: the push worker's acknowledgement */
@@ -1017,6 +1018,27 @@ static void jni_tick(JNIEnv *e, jclass c)
    shell_service_tick();
 }
 
+/* The service's tick thread: the 5-minute beep, and how long until it should
+ * be asked again (reading.h). */
+static jint jni_beep5_tick(JNIEnv *e, jclass c)
+{
+   (void)e;
+   (void)c;
+   return (jint)pancra_beep5_tick();
+}
+
+/* The service's tick thread: the timed scan window (linkhealth.h), as
+ * "WAIT_MS|LINK:MAC,LINK:MAC" -- how long until it should be asked again, and
+ * the links whose window is open. NULL, with the exception pending, only when
+ * the string cannot be made. */
+static jstring jni_scan_window(JNIEnv *e, jclass c)
+{
+   (void)c;
+   char out[288];
+   pancra_scanwin(out, (int)sizeof out);
+   return (*e)->NewStringUTF(e, out);
+}
+
 /* Ble.remotePush's worker thread: the server acknowledged a push (2xx). */
 static void jni_remote_ok(JNIEnv *e, jclass c)
 {
@@ -1116,6 +1138,10 @@ int dexble_register(JNIEnv *e, jclass ble, jobject ctx)
    static char s12[] = "(I)V";
    static char n14[] = "onClock";
    static char s14[] = "()V";
+   static char n15[] = "onBeep5Tick";
+   static char s15[] = "()I";
+   static char n16[] = "onScanWindow";
+   static char s16[] = "()Ljava/lang/String;";
    /* The sync client's entry points. They BLOCK for several round trips --
     * syncRestore for one per missing bucket, so potentially hundreds -- so
     * Java only ever calls them on its push worker, never here. */
@@ -1139,6 +1165,8 @@ int dexble_register(JNIEnv *e, jclass ble, jobject ctx)
        {n8,  s8,  (void *)jni_bond_state     },
        {n12, s12, (void *)jni_screen         },
        {n14, s14, (void *)jni_clock          },
+       {n15, s15, (void *)jni_beep5_tick     },
+       {n16, s16, (void *)jni_scan_window    },
        {n9,  s9,  (void *)syncjni_run        },
        {n10, s10, (void *)syncjni_pair       },
        {n11, s11, (void *)syncjni_restore    },

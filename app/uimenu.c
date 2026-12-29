@@ -302,14 +302,13 @@ void render_alarm(struct ANativeWindow_Buffer *fb, const struct screen *m,
                   struct hits *h)
 {
    uint32_t *px = fb->bits;
-   /* 26 rows, not 16: the NUDGE section added four rows (two thresholds, its
-    * own SOUND and VIBRATION), two captions and the blank line between the
-    * sections, and this screen has no scrolling to recover anything the
-    * budget under-counts. Measured bottom is 24.5 rows below the title's
-    * start plus the last row's hit box, i.e. 405 sc units against the 416
-    * that 26 buys; 25 buys 400 and is NOT enough. Re-measure this number
+   /* 30 rows: three sections of rows, their captions and the blank lines
+    * between them, on a screen with no scrolling to recover anything the
+    * budget under-counts. Measured bottom is 28.5 rows below the title's
+    * start plus the last row's hit box, i.e. 469 sc units against the 480
+    * that 30 buys; 29 buys 464 and is NOT enough. Re-measure this number
     * whenever a row is added -- it is not a round guess. */
-   int sc  = ui_fit_scale(fb->width, fb->height, 26);
+   int sc  = ui_fit_scale(fb->width, fb->height, 30);
    int tsc = FONT_TITLE(sc);
    int lh  = 16 * sc;
    int x   = 4 * sc;
@@ -331,7 +330,7 @@ void render_alarm(struct ANativeWindow_Buffer *fb, const struct screen *m,
    }
    y += 3 * lh;
 
-   /* TWO SECTIONS, and the order is the point.
+   /* THREE SECTIONS, and the order is the point.
     *
     * ALARM first: the persistent, wake-you-up band, and the one that should
     * be set once to a conservative value and then left alone. NUDGE second:
@@ -340,8 +339,9 @@ void render_alarm(struct ANativeWindow_Buffer *fb, const struct screen *m,
     * stand-in for the nudge -- the habit whose failure mode is an alarm left
     * parked somewhere it can no longer help. See alarmlogic.h.
     *
-    * NEW DATAPOINT lives under NUDGE because it is the same kind of thing: a
-    * one-shot sound that informs rather than demands. */
+    * BEEP last: sounds that only inform, about the data's timing rather than
+    * its value -- one as each reading arrives, one on a 5-minute clock just
+    * before the next is due. */
    menu_head(fb, h, y, sc, lh, "ALARM");
    y += (3 * lh) / 2;
    thresh_menu_row(fb, h, y, sc, lh, "LOW", m->prefs.alarm_low, m->prefs.units,
@@ -376,11 +376,18 @@ void render_alarm(struct ANativeWindow_Buffer *fb, const struct screen *m,
    y += 2 * lh;
    menu_row(fb, h, y, sc, lh, "VIBRATION", m->prefs.nudge_vib ? "ON" : "OFF",
             m->prefs.nudge_vib ? UI_OK : UI_TEXT, MA_NUDGE_VIB, 0);
-   y += 2 * lh;
+   y += (5 * lh) / 2;
+
+   menu_head(fb, h, y, sc, lh, "BEEP");
+   y += (3 * lh) / 2;
    menu_row(
        fb, h, y, sc, lh, "NEW DATAPOINT",
        ui_newdata_lbl[(unsigned)m->prefs.newdata_mode % (unsigned)ND_MODE_N],
        m->prefs.newdata_mode ? UI_OK : UI_TEXT, MA_NEWDATA, 0);
+   y += 2 * lh;
+   menu_row(fb, h, y, sc, lh, "5 MIN",
+            ui_beep5_lbl[(unsigned)m->prefs.beep5 % (unsigned)BEEP5_MODE_N],
+            m->prefs.beep5 ? UI_OK : UI_TEXT, MA_BEEP5, 0);
 }
 
 /* ---- EXPORT DATA menu (opened from SETTINGS' EXPORT DATA button) ---- */

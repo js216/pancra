@@ -244,17 +244,13 @@ static void fmt_age_short(long a, char *out, int n)
                      a / 86400 > 999 ? 999L : a / 86400);
 }
 
-/* THE REMOTE SYNC MARK under the age: "REM", dark green while the server
- * has acknowledged a push within the last fifteen minutes and bright red
- * once fifteen minutes pass without one. In the first fifteen minutes of the
- * process, before any acknowledgement, it is the colour of the text around
- * it: acknowledgements are counted from the start, so nothing is known yet
- * either way. Nothing at all with remote push off, which is a choice and not
- * a fault. Returns 0 when there is nothing to draw.
- *
- * "REM^" WHILE A SYNC IS IN FLIGHT, the caret for "sending up", in whatever
- * colour the health above gives: the colour answers whether the link works,
- * and a sync under way says nothing about that. */
+/* THE REMOTE SYNC MARK under the age: "SYNC", green while a sync is in
+ * flight, bright red once fifteen minutes pass without the server
+ * acknowledging a push, and otherwise the colour of the text around it.
+ * Acknowledgements are counted from the process start, so the first fifteen
+ * minutes without one are not yet a fault. Nothing at all with remote push
+ * off, which is a choice and not a fault. Returns 0 when there is nothing to
+ * draw. */
 #define REM_FRESH_S (15L * 60)
 
 static int sync_line(const struct screen *m, char *out, int n, uint32_t *col)
@@ -262,15 +258,15 @@ static int sync_line(const struct screen *m, char *out, int n, uint32_t *col)
    out[0] = 0;
    if (!m->sync.remote_on)
       return 0;
-   (void)snprintf(out, (size_t)n, "%s", m->sync.sync_active ? "REM^" : "REM");
-   if (m->sync.remote_last_ok > 0 &&
-       m->now - m->sync.remote_last_ok <= REM_FRESH_S)
+   (void)snprintf(out, (size_t)n, "SYNC");
+   const long since = (m->sync.remote_last_ok > 0) ? m->sync.remote_last_ok
+                                                   : m->sync.counting_since;
+   if (m->sync.sync_active)
       *col = UI_REM_OK;
-   else if (m->sync.remote_last_ok <= 0 &&
-            m->now - m->sync.counting_since <= REM_FRESH_S)
-      *col = UI_TEXT_DIM;
-   else
+   else if (m->now - since > REM_FRESH_S)
       *col = UI_ALERT;
+   else
+      *col = UI_TEXT_DIM;
    return 1;
 }
 

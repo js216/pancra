@@ -664,6 +664,52 @@ public final class PancraService extends Service {
         }
     };
 
+    /* THE 5-MINUTE BEEP's timer, on the heartbeat's own thread and handler:
+     * native sounds the beep when it is due and answers how long to wait
+     * before asking again (reading.h), so the beep lands to the second rather
+     * than on the heartbeat's 20 s grid. Same try/finally shape as `ticker`,
+     * for the same reasons: a throw must not stop the re-arm, and `tick` is
+     * read once. */
+    private final Runnable beeper = new Runnable() {
+        @Override public void run() {
+            int wait = 20000;
+            boolean noNative = false;
+            try {
+                wait = Ble.onBeep5Tick();
+            } catch (UnsatisfiedLinkError e) {
+                noNative = true;   /* `ticker` stops the service for this */
+            } catch (Throwable t) {
+                Log.i("pancra", "beep5: " + t);
+            } finally {
+                android.os.Handler h = tick;   /* read once */
+                if (h != null && !noNative)
+                    h.postDelayed(this, Math.max(250, Math.min(wait, 20000)));
+            }
+        }
+    };
+
+    /* THE TIMED SCAN WINDOW (Ble.scanWindow), on the heartbeat's thread:
+     * native says which sensors' next burst is due and how long until that
+     * can change, and Ble keeps the filtered scan to match. Same shape as
+     * `beeper`. */
+    private final Runnable windower = new Runnable() {
+        @Override public void run() {
+            int wait = 20000;
+            boolean noNative = false;
+            try {
+                wait = Ble.scanWindow(PancraService.this);
+            } catch (UnsatisfiedLinkError e) {
+                noNative = true;   /* `ticker` stops the service for this */
+            } catch (Throwable t) {
+                Log.i("pancra", "scan window: " + t);
+            } finally {
+                android.os.Handler h = tick;   /* read once */
+                if (h != null && !noNative)
+                    h.postDelayed(this, Math.max(1000, Math.min(wait, 20000)));
+            }
+        }
+    };
+
     private android.os.HandlerThread tickThread;
 
     private void startTicking() {
@@ -681,10 +727,18 @@ public final class PancraService extends Service {
         tickThread.start();
         tick = new android.os.Handler(tickThread.getLooper());
         tick.postDelayed(ticker, TICK_MS);
+        tick.post(beeper);
+        tick.post(windower);
     }
 
     @Override public void onDestroy() {
-        if (tick != null) { tick.removeCallbacks(ticker); tick = null; }
+        if (tick != null) {
+            tick.removeCallbacks(ticker);
+            tick.removeCallbacks(beeper);
+            tick.removeCallbacks(windower);
+            tick = null;
+        }
+        Ble.scanWindowStop();
         if (tickThread != null) { tickThread.quitSafely(); tickThread = null; }
         /* Release the partial wakelock. It is acquired in holdWakelock() and
          * nothing released it, so after a stopSelf() or a system-initiated

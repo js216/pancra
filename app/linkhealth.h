@@ -44,4 +44,14 @@ void pancra_link_watchdog(void);
  * holds and the app does not. Does nothing at all when nothing is missing. */
 void linkhealth_after_reading(int link, int src, long t, int kept);
 
+/* The timed scan window (scanlogic.h), for every paired CGM link at once.
+ *
+ * Writes into `out` "WAIT_MS|LINK:MAC,LINK:MAC": how many milliseconds may
+ * pass before the answer can change -- the caller asks again then, or sooner
+ * -- and the links whose window is open at the moment of the call. Nothing
+ * is open while the activity's own scan runs or a pairing owns the radio:
+ * that scan already hears every sensor, and a second one would only spend
+ * the platform's budget of scan starts. Safe on any thread. */
+void pancra_scanwin(char *out, int n);
+
 #endif

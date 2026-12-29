@@ -63,4 +63,11 @@ int pancra_glucose(int link, int mg_dl, int trend, int age_s);
  * the headline number and never rings an alarm. */
 int pancra_backfill(int link, int mg_dl, int trend, int age_s);
 
+/* THE 5-MINUTE BEEP's timer (alarmlogic.h): sounds the beep when one is due
+ * and answers how many milliseconds to wait before asking again -- at most
+ * 20 s, so a change of setting or a new reading is picked up within that.
+ * Called from the service's tick thread, which outlives the activity and
+ * runs with the screen off. Takes no lock across the beep. */
+int pancra_beep5_tick(void);
+
 #endif

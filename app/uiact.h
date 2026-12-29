@@ -286,6 +286,8 @@ enum ui_menu {
    /* INSULIN LOG row; ix is the tail index, and opens that dose in the EDIT
     * INSULIN form. */
    MA_INSLOG_EDIT,
+   /* ALARM screen: cycle the 5-minute beep, OFF / 290 S / 300 S. */
+   MA_BEEP5,
 };
 
 /* WHY THERE ARE NO BASE-PLUS-INDEX RANGES HERE, AND NO ASSERTS GUARDING THEM.
