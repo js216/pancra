@@ -474,7 +474,8 @@ static char g_store_path[256];
  * (raw = glucose / rescale) -- no data is lost. */
 static const char g_store_hdr[] =
     "# unix_time,glucose_mgdl,trend,rssi,recv_lag_s,sensor_id,"
-    "device_time,tz_offset_s,kind,rescale,warm,screen,shown,lead\n";
+    "device_time,tz_offset_s,kind,rescale,warm,screen,shown,lead,"
+    "recv_ms,sensor_clock,phone_temp_c\n";
 
 /* THE SCREEN AS THE LAST CHANGE LEFT IT: 0 off, 1 on and locked, 2 unlocked,
  * -1 not known yet. Written by Java's receiver, read by whichever thread
@@ -698,7 +699,8 @@ int hist_prev_glu(long t, int src, long not_before)
  * too. */
 int store_append(long t, int glu, int trend, int rssi, int has_rssi, int src,
                  long raw, long tz, int kind, int rescale_pm,
-                 enum warm_state warm, int lead)
+                 enum warm_state warm, int lead, long long recv_ms, long clock,
+                 int has_clock, int temp_dc, int has_temp)
 {
    /* THE HEADER AND THE FIRST ROW TOGETHER, and the whole append in one
     * operation (see log_append). Spelled out here as open / lseek / write the
@@ -707,7 +709,7 @@ int store_append(long t, int glu, int trend, int rssi, int has_rssi, int src,
     * failure after the row reaches the file makes the caller's retry write it
     * twice) and a failed rollback reported as a clean failure. */
    long lag = realtime_s() - t; /* arrival delay from the datapoint stamp */
-   char line[160];
+   char line[200];
    /* Rescale factor column: a decimal (1.040) when this glucose was rescaled,
     * empty when it was not (1.000). Loaders read positionally through `kind`
     * and ignore the fields after it, so it is pure provenance. */
@@ -745,18 +747,45 @@ int store_append(long t, int glu, int trend, int rssi, int has_rssi, int src,
       (void)snprintf(ld, sizeof ld, "%d", lead == READ_LEAD_YES ? 1 : 0);
    else
       ld[0] = 0;
+   /* Arrival columns: a live reading's arrival on the phone's clock in
+    * milliseconds, and the sensor's own clock from the same frame. Together
+    * they time the sensor's clock against the phone's to a fraction of a
+    * second: the arrival moves with each connection's delay, and so falls at
+    * a different point within the sensor's whole second each time. Empty
+    * for backfill and meter readings. */
+   char rm[24];
+   char ck[16];
+   if (recv_ms > 0)
+      (void)snprintf(rm, sizeof rm, "%lld", recv_ms);
+   else
+      rm[0] = 0;
+   if (has_clock)
+      (void)snprintf(ck, sizeof ck, "%ld", clock);
+   else
+      ck[0] = 0;
+   /* Temperature column: the phone's battery temperature in degrees Celsius
+    * to a tenth as a live reading arrived, empty when it is not known. */
+   char tp[12];
+   const int tmag = temp_dc < 0 ? -temp_dc : temp_dc;
+   if (has_temp)
+      (void)snprintf(tp, sizeof tp, "%s%d.%d", temp_dc < 0 ? "-" : "",
+                     tmag / 10, tmag % 10);
+   else
+      tp[0] = 0;
    /* The file is an ARRIVAL log, never re-sorted -- that is what keeps it
     * append-only and crash-safe. Monotonic order is a property of the sorted
     * in-memory view (see hist_insert), not of the bytes on disk. */
    int n =
        has_rssi
-           ? snprintf(line, sizeof line,
-                      "%ld,%d,%d,%d,%ld,%d,%ld,%ld,%d,%s,%s,%s,%d,%s\n", t, glu,
-                      trend, rssi, lag, src, raw, tz, kind, rs, ws, sc, shown,
-                      ld)
+           ? snprintf(
+                 line, sizeof line,
+                 "%ld,%d,%d,%d,%ld,%d,%ld,%ld,%d,%s,%s,%s,%d,%s,%s,%s,%s\n", t,
+                 glu, trend, rssi, lag, src, raw, tz, kind, rs, ws, sc, shown,
+                 ld, rm, ck, tp)
            : snprintf(line, sizeof line,
-                      "%ld,%d,%d,,%ld,%d,%ld,%ld,%d,%s,%s,%s,%d,%s\n", t, glu,
-                      trend, lag, src, raw, tz, kind, rs, ws, sc, shown, ld);
+                      "%ld,%d,%d,,%ld,%d,%ld,%ld,%d,%s,%s,%s,%d,%s,%s,%s,%s\n",
+                      t, glu, trend, lag, src, raw, tz, kind, rs, ws, sc, shown,
+                      ld, rm, ck, tp);
    n      = clampn(n, sizeof line);
    int rc = log_append(g_store_path, g_store_hdr, (int)sizeof g_store_hdr - 1,
                        line, n);
@@ -1310,7 +1339,8 @@ struct reading_result store_record(const struct reading_event *ev, long gap)
       r.persisted =
           store_append(ev->t, ev->glu, ev->trend, ev->rssi, ev->has_rssi,
                        ev->src, ev->raw, ev->tz, ev->kind, ev->rescale_pm,
-                       ev->wstate, lead) == 0;
+                       ev->wstate, lead, ev->recv_ms, ev->clock, ev->has_clock,
+                       ev->temp_dc, ev->has_temp) == 0;
    return r;
 }
 

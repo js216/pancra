@@ -79,8 +79,12 @@ static int clock_refuses(const char *what, int mg_dl)
    return 0;
 }
 
-int pancra_glucose(int link, int mg_dl, int trend, int age_s)
+int pancra_glucose(int link, int mg_dl, int trend, int age_s, long sensor_clock)
 {
+   /* The frame's arrival, first: everything below takes locks and time. */
+   const int64_t recv_ms = realtime_ms();
+   int temp_dc           = 0;
+   const int has_temp    = dexble_phone_temp(&temp_dc);
    struct prefs sp;
    settings_get(&sp);
    shell_where("pancra_glucose");
@@ -202,7 +206,12 @@ int pancra_glucose(int link, int mg_dl, int trend, int age_s)
                                .wstate      = measured,
                                .warm_unsure = wv == WARM_COUNT_UNSURE,
                                .prime       = prime,
-                               .start       = sensor_session_start(src)};
+                               .start       = sensor_session_start(src),
+                               .recv_ms     = recv_ms,
+                               .clock       = sensor_clock,
+                               .has_clock   = 1,
+                               .temp_dc     = temp_dc,
+                               .has_temp    = has_temp};
    struct reading_result rr = store_record(&ev, CHIRP_MAX_GAP_S);
    int prev_glu             = rr.prev_glu;
    /* WHAT HAPPENED TO IT, kept as its own type. Spelled `int isnew =

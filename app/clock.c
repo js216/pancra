@@ -147,6 +147,19 @@ int64_t realtime_s(void)
    return w;
 }
 
+/* The same instant as realtime_s(), to the millisecond: one reading of the
+ * wall clock, and the same correction applied to its whole seconds. */
+int64_t realtime_ms(void)
+{
+   struct timespec ts = {0, 0};
+   if (clock_gettime(SYS_CLOCK_REALTIME, &ts) != 0)
+      return 0;
+   int64_t w = ts.tv_sec;
+   if (below_floor(w) && atomic_load_explicit(&g_fixed, memory_order_relaxed))
+      w += atomic_load_explicit(&g_fix, memory_order_relaxed);
+   return (w * 1000) + (ts.tv_nsec / 1000000);
+}
+
 int64_t clock_epoch(void)
 {
    return realtime_s() - boot_s();

@@ -236,10 +236,14 @@ int hist_prev_glu(long t, int src, long not_before);
  * was not written is still shown, alarmed on and counted until the next
  * restart, and then gone -- which is the one failure the log exists to
  * prevent. app/insulin.c's ins_write_row has always been checked this way. */
-/* `lead` is a READ_LEAD_*, written to the `lead` column. */
+/* `lead` is a READ_LEAD_*, written to the `lead` column. `recv_ms` (0 = not
+ * known), `clock` (when has_clock) and `temp_dc` (when has_temp) go to the
+ * trailing `recv_ms`, `sensor_clock` and `phone_temp_c` columns: see struct
+ * reading_event. */
 int store_append(long t, int glu, int trend, int rssi, int has_rssi, int src,
                  long raw, long tz, int kind, int rescale_pm,
-                 enum warm_state warm, int lead);
+                 enum warm_state warm, int lead, long long recv_ms, long clock,
+                 int has_clock, int temp_dc, int has_temp);
 /* The screen as a reading arrives -- 0 off, 1 on and locked, 2 unlocked --
  * written into the row's trailing `screen` column. Set from Java's screen
  * receiver on any thread; unset, the column is left empty. */
@@ -368,6 +372,19 @@ struct reading_event {
     * known (sensor_session_start): a new sensor's first readings do not
     * count toward the streak. */
    long start;
+   /* A LIVE READING'S ARRIVAL, for timing the sensor: the phone's clock in
+    * milliseconds as its frame came in (realtime_ms), 0 when not known, and
+    * the sensor's own clock in that frame, seconds since its session
+    * started, when has_clock. Backfill and meter readings carry neither. */
+   long long recv_ms;
+   long clock;
+   int has_clock;
+   /* THE PHONE'S TEMPERATURE AS A LIVE READING ARRIVED: its battery's, in
+    * tenths of a degree Celsius, when has_temp. Backfill and meter readings
+    * carry none, since the phone's temperature when they were measured is
+    * not known. */
+   int temp_dc;
+   int has_temp;
 };
 
 /* What recording it did. */

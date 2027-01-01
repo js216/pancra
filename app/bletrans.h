@@ -85,6 +85,9 @@ int dexble_adapter_on(void);
 /* 1 when the phone holds a GATT connection to `mac` right now; 0 when it
  * does not, or when that cannot be asked. */
 int dexble_link_up(const char *mac);
+/* The phone's battery temperature in tenths of a degree Celsius into
+ * *tenths_c, returning 1; 0 when it cannot be read. */
+int dexble_phone_temp(int *tenths_c);
 
 /* THE NOISES. They are transport operations because the Java side owns the
  * player and the vibrator, not because they have anything to do with BLE. */

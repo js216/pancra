@@ -57,8 +57,10 @@
  * sensor's address as the one to reconnect to, on the strength of a frame
  * having DECODED -- while every refusal below left the screen unchanged and
  * the plot empty. See drv_glucose in dexdriver.h. */
-/* One live EGV: the current reading on `link`, `age_s` seconds old. */
-int pancra_glucose(int link, int mg_dl, int trend, int age_s);
+/* One live EGV: the current reading on `link`, `age_s` seconds old, from a
+ * frame that carried the sensor's own clock `sensor_clock`. */
+int pancra_glucose(int link, int mg_dl, int trend, int age_s,
+                   long sensor_clock);
 /* One BACKFILLED EGV -- the same shape, but historic, so it never becomes
  * the headline number and never rings an alarm. */
 int pancra_backfill(int link, int mg_dl, int trend, int age_s);

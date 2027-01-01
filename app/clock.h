@@ -38,9 +38,10 @@
  * reason, and the clock they come from must be at least as wide or the
  * truncation simply happens one call earlier. On the shipped target
  * (arm64-v8a, LP64) int64_t IS long, so no caller changes. */
-long long now_ms(void);   /* CLOCK_MONOTONIC milliseconds */
-int64_t mono_s(void);     /* CLOCK_MONOTONIC seconds: for DEADLINES */
-int64_t realtime_s(void); /* CLOCK_REALTIME seconds (epoch): for INSTANTS */
+long long now_ms(void);    /* CLOCK_MONOTONIC milliseconds */
+int64_t mono_s(void);      /* CLOCK_MONOTONIC seconds: for DEADLINES */
+int64_t realtime_s(void);  /* CLOCK_REALTIME seconds (epoch): for INSTANTS */
+int64_t realtime_ms(void); /* the same instant, in milliseconds */
 
 /* ---- WHEN THE CLOCK ITSELF DOES NOT ANSWER --------------------------------
  *

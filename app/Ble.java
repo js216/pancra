@@ -36,6 +36,7 @@ import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.util.Log;
 
 import java.util.ArrayDeque;
@@ -531,6 +532,19 @@ public final class Ble {
     /* The adapter is present and switched on. Native asks this before arming a
      * meter's standing connect (see dexble_meter_connect). */
     static boolean adapterOn(Context ctx) { return winAdapter(ctx) != null; }
+
+    /* The phone's battery temperature in tenths of a degree Celsius, from the
+     * battery broadcast the system keeps for anyone to read; Integer.MIN_VALUE
+     * when it cannot be read. Native stamps each live reading with it (see
+     * dexble_phone_temp). */
+    static int phoneTemp(Context ctx) {
+        try {
+            Intent b = ctx.registerReceiver(
+                null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (b == null) return Integer.MIN_VALUE;
+            return b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+        } catch (Throwable t) { return Integer.MIN_VALUE; }
+    }
 
     /* The phone holds a GATT connection to `mac` at this moment. A standing
      * connect can complete on the same advert that makes native consider a

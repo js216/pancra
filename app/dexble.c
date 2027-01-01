@@ -51,6 +51,7 @@ static jclass g_ble;
 static jobject g_ctx;
 static jmethodID m_adapter_on; /* Ble.adapterOn: may be 0, read as "on" */
 static jmethodID m_link_up;    /* Ble.linkUp: may be 0, read as "not up" */
+static jmethodID m_phone_temp; /* Ble.phoneTemp: may be 0, read as unknown */
 static jmethodID m_connect, m_subscribe, m_write, m_readrssi, m_read,
     m_startsvc, m_disconnect, m_createbond, m_bondwatch, m_screenwatch,
     m_clockwatch;
@@ -585,9 +586,9 @@ static void dexble_devinfo_on(int link)
  * was kept is a fact only the history knows, and the driver is the only
  * caller that needs it -- see drv_glucose in dexdriver.h for what it does
  * with it. */
-int drv_glucose(int link, int mg, int trend, int age)
+int drv_glucose(int link, int mg, int trend, int age, uint32_t clock)
 {
-   return pancra_glucose(link, mg, trend, age);
+   return pancra_glucose(link, mg, trend, age, (long)clock);
 }
 
 void drv_cal_result(int link, int result, int sensor_id, int mg_dl,
@@ -1249,6 +1250,10 @@ int dexble_register(JNIEnv *e, jclass ble, jobject ctx)
        e, ble, "linkUp", "(Landroid/content/Context;Ljava/lang/String;)Z");
    if ((*e)->ExceptionCheck(e))
       (*e)->ExceptionClear(e);
+   m_phone_temp = (*e)->GetStaticMethodID(e, ble, "phoneTemp",
+                                          "(Landroid/content/Context;)I");
+   if ((*e)->ExceptionCheck(e))
+      (*e)->ExceptionClear(e);
    m_disconnect = (*e)->GetStaticMethodID(e, ble, "disconnect", "(I)V");
    /* A missed method id leaves a pending NoSuchMethodError; making any further
     * JNI call with one pending is illegal and aborts under CheckJNI. Clear it
@@ -1471,6 +1476,23 @@ int dexble_link_up(const char *mac)
       (*e)->ExceptionClear(e);
    (*e)->DeleteLocalRef(e, js);
    return !threw && up ? 1 : 0;
+}
+
+int dexble_phone_temp(int *tenths_c)
+{
+   JNIEnv *e = any_env();
+   if (!e || !g_ble || !m_phone_temp || !tenths_c)
+      return 0;
+   jint t    = (*e)->CallStaticIntMethod(e, g_ble, m_phone_temp, g_ctx);
+   int threw = (*e)->ExceptionCheck(e);
+   if (threw)
+      (*e)->ExceptionClear(e);
+   /* Integer.MIN_VALUE is "could not be read"; a battery outside -100..150
+    * degrees is a broken report, not a temperature. */
+   if (threw || t < -1000 || t > 1500)
+      return 0;
+   *tenths_c = (int)t;
+   return 1;
 }
 
 /* Open the meter's link. It is a plain connect: the meter driver takes over

@@ -1364,7 +1364,8 @@ static void notify_stream(struct dex_ctx *dc, const char *uuid,
           * is kept above, so the sensor still reads as ended. */
          if (ev.state == DEX_EGV_STATE_ENDED) {
             LOGI("   session ended: glucose not a measurement, ignored");
-         } else if (drv_glucose(dc->link, ev.glucose, ev.trend, ev.age)) {
+         } else if (drv_glucose(dc->link, ev.glucose, ev.trend, ev.age,
+                                ev.clock)) {
             dc->str.streamed = 1;
             note_rx(dc);
             remember_sensor(dc);

@@ -100,8 +100,10 @@ void drv_status(const char *s);
 #else
 #define DRV_MUST_USE
 #endif
-DRV_MUST_USE int drv_glucose(int link, int mg_dl, int trend,
-                             int age_s); /* live reading; 1 = accepted */
+/* live reading; 1 = accepted. `clock` is the sensor's own clock from the
+ * same frame, seconds since its session started. */
+DRV_MUST_USE int drv_glucose(int link, int mg_dl, int trend, int age_s,
+                             uint32_t clock);
 /* Outcome of a calibration write we sent: 0 accepted, >0 rejected by the
  * sensor. Lets the shell clear or surface its durably-queued calibration.
  *
