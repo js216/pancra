@@ -710,6 +710,29 @@ public final class PancraService extends Service {
         }
     };
 
+    /* RECONSIDER THE WINDOW SOON: Ble.stop() calls this when the activity's
+     * own scan has ended, so a window that scan was standing in for opens
+     * within a second, not at the next idle poll up to 20 s away. The
+     * reschedule runs ON the tick thread, where `windower` itself runs, so
+     * the remove and the post cannot interleave with a windower that is
+     * mid-run and leave two copies chained. The one-second delay lets the
+     * native side clear its scan flag, which it does after stop() returns. */
+    private static volatile PancraService sLive;
+
+    static void windowSoon() {
+        PancraService s = sLive;
+        if (s == null) return;
+        final android.os.Handler h = s.tick;
+        if (h == null) return;
+        final Runnable w = s.windower;
+        h.post(new Runnable() {
+            @Override public void run() {
+                h.removeCallbacks(w);
+                h.postDelayed(w, 1000);
+            }
+        });
+    }
+
     private android.os.HandlerThread tickThread;
 
     private void startTicking() {
@@ -729,9 +752,11 @@ public final class PancraService extends Service {
         tick.postDelayed(ticker, TICK_MS);
         tick.post(beeper);
         tick.post(windower);
+        sLive = this;
     }
 
     @Override public void onDestroy() {
+        if (sLive == this) sLive = null;
         if (tick != null) {
             tick.removeCallbacks(ticker);
             tick.removeCallbacks(beeper);

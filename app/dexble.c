@@ -49,6 +49,8 @@
 
 static jclass g_ble;
 static jobject g_ctx;
+static jmethodID m_adapter_on; /* Ble.adapterOn: may be 0, read as "on" */
+static jmethodID m_link_up;    /* Ble.linkUp: may be 0, read as "not up" */
 static jmethodID m_connect, m_subscribe, m_write, m_readrssi, m_read,
     m_startsvc, m_disconnect, m_createbond, m_bondwatch, m_screenwatch,
     m_clockwatch;
@@ -1239,6 +1241,14 @@ int dexble_register(JNIEnv *e, jclass ble, jobject ctx)
    m_write =
        (*e)->GetStaticMethodID(e, ble, "write", "(ILjava/lang/String;[BZ)V");
    m_readrssi   = (*e)->GetStaticMethodID(e, ble, "readRssi", "(I)V");
+   m_adapter_on = (*e)->GetStaticMethodID(e, ble, "adapterOn",
+                                          "(Landroid/content/Context;)Z");
+   if ((*e)->ExceptionCheck(e))
+      (*e)->ExceptionClear(e);
+   m_link_up = (*e)->GetStaticMethodID(
+       e, ble, "linkUp", "(Landroid/content/Context;Ljava/lang/String;)Z");
+   if ((*e)->ExceptionCheck(e))
+      (*e)->ExceptionClear(e);
    m_disconnect = (*e)->GetStaticMethodID(e, ble, "disconnect", "(I)V");
    /* A missed method id leaves a pending NoSuchMethodError; making any further
     * JNI call with one pending is illegal and aborts under CheckJNI. Clear it
@@ -1424,6 +1434,45 @@ int dexble_code_owner(int link, char *mac, int n)
    return drv_code_owner(link, mac, n);
 }
 
+/* Whether the Bluetooth adapter is on. An unanswerable question (no JNIEnv,
+ * no method, Java threw) reads as "on", so this can only ever hold a connect
+ * back when the adapter has said it is off. */
+static int adapter_on(JNIEnv *e)
+{
+   if (!e || !g_ble || !m_adapter_on)
+      return 1;
+   jboolean on = (*e)->CallStaticBooleanMethod(e, g_ble, m_adapter_on, g_ctx);
+   if ((*e)->ExceptionCheck(e)) {
+      (*e)->ExceptionClear(e);
+      return 1;
+   }
+   return on ? 1 : 0;
+}
+
+int dexble_adapter_on(void)
+{
+   return adapter_on(any_env());
+}
+
+int dexble_link_up(const char *mac)
+{
+   JNIEnv *e = any_env();
+   if (!e || !g_ble || !m_link_up || !mac || !mac[0])
+      return 0;
+   jstring js = (*e)->NewStringUTF(e, mac);
+   if (!js) {
+      if ((*e)->ExceptionCheck(e))
+         (*e)->ExceptionClear(e);
+      return 0;
+   }
+   jboolean up = (*e)->CallStaticBooleanMethod(e, g_ble, m_link_up, g_ctx, js);
+   int threw   = (*e)->ExceptionCheck(e);
+   if (threw)
+      (*e)->ExceptionClear(e);
+   (*e)->DeleteLocalRef(e, js);
+   return !threw && up ? 1 : 0;
+}
+
 /* Open the meter's link. It is a plain connect: the meter driver takes over
  * from onConnected and tears the link down itself when it is finished. */
 int dexble_meter_connect(int link, const char *mac)
@@ -1438,7 +1487,15 @@ int dexble_meter_connect(int link, const char *mac)
     * before the transport is wired) looks exactly like success unless this
     * says otherwise -- and the caller then records the meter as armed
     * forever. */
-   if (!any_env())
+   JNIEnv *e = any_env();
+   if (!e)
+      return 0;
+   /* BLUETOOTH OFF: NOT ARMED. The stack discards a connect issued while the
+    * adapter is off, and says nothing when the adapter comes back, so the
+    * meter would stay marked armed with no request behind it and miss every
+    * fingerstick until the app restarted. Refused here, the caller releases
+    * the link and the meter tick arms it again once the adapter is on. */
+   if (!adapter_on(e))
       return 0;
    /* ONE step for both: routing the link to the meter protocol and issuing
     * the connect must not be observable half-done by a concurrent CGM

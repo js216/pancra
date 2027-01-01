@@ -441,6 +441,7 @@ public final class Ble {
         synchronized (scanLock) {
             if (scanCb == cb) { scanCb = null; scanGen = 0; }
         }
+        PancraService.windowSoon();
         return true;
     }
 
@@ -505,7 +506,7 @@ public final class Ble {
             long now = android.os.SystemClock.elapsedRealtime();
             if (spec.equals(winSpec)) {
                 if (spec.isEmpty()) return 0;
-                if (!winAdapterOn(ctx)) { winStop(); winSpec = ""; return 0; }
+                if (!adapterOn(ctx)) { winStop(); winSpec = ""; return 0; }
                 if (now - winStartedMs < WIN_REFRESH_MS) return 0;
             }
             long left = winStartedMs + WIN_RESTART_MS - now;
@@ -527,7 +528,26 @@ public final class Ble {
         } catch (Throwable t) { return null; }
     }
 
-    private static boolean winAdapterOn(Context ctx) { return winAdapter(ctx) != null; }
+    /* The adapter is present and switched on. Native asks this before arming a
+     * meter's standing connect (see dexble_meter_connect). */
+    static boolean adapterOn(Context ctx) { return winAdapter(ctx) != null; }
+
+    /* The phone holds a GATT connection to `mac` at this moment. A standing
+     * connect can complete on the same advert that makes native consider a
+     * fresh dial; native asks this first, because dialling closes the client
+     * whose connection has just come up (see dexble_link_up). False when it
+     * cannot be asked. */
+    static boolean linkUp(Context ctx, String mac) {
+        try {
+            BluetoothManager bm =
+                (BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
+            BluetoothAdapter ad = (bm == null) ? null : bm.getAdapter();
+            if (ad == null || !ad.isEnabled()) return false;
+            BluetoothDevice dev = ad.getRemoteDevice(mac);
+            return bm.getConnectionState(dev, BluetoothProfile.GATT)
+                == BluetoothProfile.STATE_CONNECTED;
+        } catch (Throwable t) { return false; }
+    }
 
     /* Under winLock. */
     private static boolean winStart(final Context ctx, String spec) {

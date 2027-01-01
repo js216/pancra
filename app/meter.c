@@ -359,8 +359,16 @@ void meter_sync_start(int mid, const char *mac)
     * armed forever with nothing behind it. */
    driver_link_arm(link, mac);
    if (!dexble_meter_connect(link, mac)) {
-      LOGI("meter id %d (dev %s): connect did not reach the transport", mid,
-           devtag(mac, dt));
+      /* Throttled: the tick retries every second for as long as Bluetooth
+       * stays off. */
+      static long last_note;
+      long now = mono_s(); /* a throttle, not an instant */
+      if (now - last_note > 60) {
+         last_note = now;
+         LOGI("meter id %d (dev %s): connect did not reach the transport "
+              "(Bluetooth off?)",
+              mid, devtag(mac, dt));
+      }
       meter_release_link(link);
       return;
    }
@@ -568,6 +576,26 @@ static void meter_sync_watchdog_locked(void)
       LOGI("meter link %d stranded waiting for a disconnect; releasing", l);
       meter_release_link(l); /* clears its teardown-wait stamp too */
    }
+   /* BLUETOOTH SWITCHED OFF: DROP THE STANDING CONNECTS. Turning the adapter
+    * off discards every pending connect without a callback, so a link armed
+    * before the switch-off would stay marked armed with nothing behind it and
+    * miss every fingerstick until the app restarted. Closing each idle meter
+    * link delivers its disconnect, which releases it; arming is refused while
+    * the adapter is off, so the loop below arms each meter afresh on the
+    * first tick after it comes back. The running exchange, if any, is left to
+    * its own disconnect and the session watchdog. */
+   static int bt_was_on = 1;
+   int bt_on            = dexble_adapter_on();
+   if (!bt_on && bt_was_on) {
+      for (int l = 0; l < LINK_MAX; l++) {
+         if (l == s.link || !meter_link_is(l))
+            continue;
+         LOGI("meter link %d: Bluetooth off, dropping its standing connect", l);
+         dexble_link_close(l);
+         meter_release_link(l);
+      }
+   }
+   bt_was_on = bt_on;
    /* ARM EVERY REGISTERED METER, not just one.
     *
     * Each holds its own link, so all of them can wait on the controller at

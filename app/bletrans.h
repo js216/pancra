@@ -79,6 +79,12 @@ void dexble_write(int link, const char *uuid, const uint8_t *d, int n,
 /* Connect to a OneTouch meter on `link`, and mark that link as carrying a
  * meter so the transport routes its events to the otble driver. */
 int dexble_meter_connect(int link, const char *mac);
+/* 1 when the Bluetooth adapter is on, or when that cannot be asked; 0 only
+ * when the adapter has said it is off. */
+int dexble_adapter_on(void);
+/* 1 when the phone holds a GATT connection to `mac` right now; 0 when it
+ * does not, or when that cannot be asked. */
+int dexble_link_up(const char *mac);
 
 /* THE NOISES. They are transport operations because the Java side owns the
  * player and the vibrator, not because they have anything to do with BLE. */

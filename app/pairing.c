@@ -547,6 +547,14 @@ static void jni_on_advert(JNIEnv *env, jclass cls, jstring jname, jstring jmac,
              atomic_load_explicit(&g_link_try[link], memory_order_relaxed);
          if (mnow - last < 30)
             break;
+         /* ALREADY CONNECTED: LEAVE IT. The link's standing connect can come
+          * up on this very advert, a moment before its callback arrives, and
+          * a dial closes that client -- the connection just made is dropped
+          * and the sensor waits for its next wake. The window is left
+          * unclaimed, so an advert after a connection that fails still
+          * dials. */
+         if (dexble_link_up(mac))
+            break;
          if (!atomic_compare_exchange_strong_explicit(
                  &g_link_try[link], &last, mnow, memory_order_acq_rel,
                  memory_order_relaxed))
